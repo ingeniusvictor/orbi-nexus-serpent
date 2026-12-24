@@ -13175,6 +13175,10 @@ export default function NexusSerpentDemo() {
       }
       if (boss.rush.phase === 'rush') {
         const next = constrainPointToRoom(boss.x + boss.rush.x * RUSH.speed * dt, boss.y + boss.rush.y * RUSH.speed * dt, 'WIDE_RECTANGLE', 730 - boss.radius);
+        // Mismo margen que la reparación de continuidad: la carga termina en el muro, sin tirones.
+        const wall = boss.radius + 48;
+        next.x = Math.max(wall, Math.min(ASSAULT_WORLD_WIDTH - wall, next.x));
+        next.y = Math.max(wall, Math.min(ASSAULT_WORLD_HEIGHT - wall, next.y));
         boss.x = next.x; boss.y = next.y;
         boss.homeX = boss.x; boss.homeY = boss.y;
         if (!boss.rush.hit && Math.hypot(px - boss.x, py - boss.y) < boss.radius + getAssaultHeadHitRadius()) {

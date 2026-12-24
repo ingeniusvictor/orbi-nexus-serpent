@@ -340,6 +340,8 @@ export interface NexusAssaultRun {
   gaiaAwakenedSec?: number;
   /** RV-09: one-time presentation ripple; unlock is derived from nine seals. */
   gaiaSupremeFlashSec?: number;
+  /** RV-15: ley del universo elegido tras la sala 25. */
+  universe?: 'memoria' | 'singularidad' | 'eco';
   enemiesKilled: number;
   upgradesAvailable: AssaultUpgrade[];
   showUpgradeSelection: boolean;

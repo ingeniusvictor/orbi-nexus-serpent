@@ -7,7 +7,7 @@ const checks=[
  ['nine-guardian compact selector',src.includes('orbi-guardian-choose-compact') && src.includes('Object.values(GUARDIAN_THEMES).map(theme =>')],
  ['cards small and navigable',css.includes('.orbi-guardian-choose-compact .orbi-guardian-choice')&&css.includes('min-height: 43px')],
  ['new energy theme colors',css.includes('.orbi-guardian-kinetrix')&&css.includes('.orbi-guardian-h2nova')&&css.includes('.orbi-guardian-quantum')],
- ['independent mounted core targeting',src.includes('selectNearestAssaultTarget(seg, core.assaultRun.enemies, maxRange)')],
+ ['independent mounted core targeting',src.includes('selectNearestAssaultTarget(seg, targets, maxRange)')],
  ['damage only when closed',src.includes('if (outcome.closedNow && outcome.state.active)')],
  ['no duplicate cerco damage per frame',src.includes("source: 'resonance_loop'")],
  ['resonance isolated to Assault',src.includes("core.gameMode === 'nexus_assault' && core.assaultRun")],

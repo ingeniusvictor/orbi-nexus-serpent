@@ -6,6 +6,20 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-15 — Mecánicas, nostalgia y multiverso (2026-12-24)
+
+- Devorar presas debilitadas, racha con multiplicador y roce de proyectiles.
+- Posturas del cuerpo (Lanza, Arco, Espiral) y crías de luz nacidas del Cerco.
+- Embestida telegrafiada de jefes con ventana de aturdimiento.
+- Portales desde la sala 25: universos Memoria, Singularidad y Eco.
+- Vital Flow comienza como la viborita clásica y despierta a color.
+- Supervivencia: las anti-serpientes menores se devoran.
+- Códice con nueve memorias, marcas personales y universos visitados.
+- Efectos de sonido sintetizados, sin archivos externos.
+- HUD de Vital Flow: energía y etapa reales; avisos de combate en español.
+- Diseño y propuesta de canon: `docs/RV15_MECANICAS_Y_MULTIVERSO.md`.
+- **Pruebas:** `npm run qa:rv15`. **Pendiente:** aprobación del canon por el creador, equilibrio con jugadores, sonido, teléfono y FPS con GPU.
+
 ### RV-14 — Serpientes ORBI con cuerpo y materiales, evolución única E1 → GAIA (2026-12-24)
 - **Añadido:** motor de criaturas `src/gameplay/render/serpent/` (cuerpo translúcido con costillas y venas, cabeza de dragón, cuernos, aletas, cola y filamentos). Lo usan los nueve guardianes, GAIA, los Blackout, los jefes y las anti-serpientes de Supervivencia.
 - **Regla del creador:** las dimensiones dependen solo de la etapa; se eliminó la escala distinta por modo (1,0 / 0,96 / 0,82 / 0,95).

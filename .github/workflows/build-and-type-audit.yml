@@ -59,6 +59,8 @@ jobs:
         run: bun run qa:rv14
       - name: Validate RV-15 feast, formations and multiverse
         run: bun run qa:rv15
+      - name: Validate RV-16 living network and daily challenge
+        run: bun run qa:rv16
       - name: Build web application
         run: bun run build
       - name: Upload build artifact

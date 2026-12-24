@@ -32,7 +32,8 @@
     "qa:assault-rv12": "node --import tsx --test src/gameplay/assault/visualContinuity.test.ts && node scripts/qa-assault-rv12-integration.mjs && npm run qa:assault-rv11",
     "qa:assault-rv13": "node --import tsx --test src/gameplay/render/renderSafety.test.ts && node scripts/qa-assault-rv13-integration.mjs && npm run qa:assault-rv12",
     "qa:rv14": "node --import tsx --test src/gameplay/render/serpent/serpent.test.ts && npm run qa:assault-rv13",
-    "qa:rv15": "node --import tsx --test src/gameplay/rv15.test.ts && npm run qa:rv14"
+    "qa:rv15": "node --import tsx --test src/gameplay/rv15.test.ts && npm run qa:rv14",
+    "qa:rv16": "node --import tsx --test src/gameplay/rv16.test.ts && npm run qa:rv15"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

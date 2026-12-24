@@ -47,6 +47,10 @@ import { nextCharge, flankVelocity, splitAllowance } from '../gameplay/assault/b
 import { createFrameErrorReporter, recoverCanvasContext } from '../gameplay/render/frameGuard';
 import { SerpentCodex } from './SerpentCodex';
 import { combatSfx } from '../audio/sfx';
+import { DAILY_KEY, DAILY_ROOMS, dailyFor, dayKey, parseDailyLog, recordDaily, withSeed, type Daily, type DailyResult } from '../gameplay/daily';
+import { chooseAttack, createNet, hasGift, litCount, resolveAttack, tickNet, VEIN_SPEED, nextAttackIn, NODE_REACH, type VitalNet, type VitalNode } from '../gameplay/redVital';
+import { drawNetwork, drawNetworkHud, drawNodeCompass } from '../gameplay/render/network';
+import { DailyResultPanel, DailyStrip } from './DailyChallenge';
 import { CODEX_KEY, emptyCodex, parseCodex, unlockMemory, type Codex } from '../gameplay/codex';
 import { breakFeast, createFeast, FEAST_WINDOW, feastMultiplier, feed, isPrey, shootable, tickFeast } from '../gameplay/feast';
 import { classifyFormation, createFormationState, FORMATIONS, tickFormation } from '../gameplay/assault/formations';
@@ -1044,8 +1048,8 @@ function onHighScoreSaved() {}
 const INITIAL_DEMO_OBJECTIVES = [
   {
     id: "reach_solar_stream",
-    label: "Alcanza Solar Stream",
-    description: "Absorbe energía suficiente para despertar tu primera evolución.",
+    label: "Despierta Solar Stream",
+    description: "Reúne energía hasta evolucionar a E3.",
     completed: false,
   },
   {
@@ -1064,6 +1068,12 @@ const INITIAL_DEMO_OBJECTIVES = [
     id: "defeat_sentinel",
     label: "Derrota al Corrupted Core Sentinel",
     description: "Purga el núcleo consciente de la infección Blackout.",
+    completed: false,
+  },
+  {
+    id: "light_network",
+    label: "Enciende los nueve nodos",
+    description: "Enrosca tu cuerpo en cada nodo, y vuelve a defenderlo si lo atacan.",
     completed: false,
   },
 ];
@@ -2118,7 +2128,7 @@ const OrbiVitalPanel: React.FC<OrbiVitalPanelProps> = ({ gameMode, stats, themeS
     label = 'CARGA VITAL';
   }
 
-  if (gameMode !== 'nexus_assault') currentVal = Math.min(currentVal, maxVal);
+  currentVal = Math.round(gameMode === 'nexus_assault' ? currentVal : Math.min(currentVal, maxVal));
   const percent = Math.max(0, Math.min(100, (currentVal / maxVal) * 100));
   const alertPulse = percent <= 20;
 
@@ -2185,10 +2195,11 @@ const OrbiModeStagePanel: React.FC<OrbiModeStagePanelProps> = ({ gameMode, state
 
   if (gameMode === 'demo') {
     modeTitle = 'RED VITAL';
-    stageLabel = 'SECTOR CENTRAL';
+    stageLabel = `NODOS ${litCount(state.vitalNet)} / 9`;
+    const underAttack = state.vitalNet?.nodes.some((n: VitalNode) => n.attackedBy);
     const sentinelActive = state.sentinel && !state.sentinel.defeated;
-    statusLabel = sentinelActive ? '⚠ CENTINELA DETECTADO' : '✓ RED SANA';
-    statusColor = sentinelActive ? 'text-red-400 animate-pulse font-black' : 'text-emerald-400';
+    statusLabel = sentinelActive ? '⚠ CENTINELA' : underAttack ? '⚠ NODO ATACADO' : '✓ RED SANA';
+    statusColor = sentinelActive || underAttack ? 'text-red-400 animate-pulse font-black' : 'text-emerald-400';
     accentBorder = 'border-cyan-500/20';
   } else if (gameMode === 'infinite') {
     modeTitle = 'SUPERVIVENCIA NEXUS';
@@ -2865,6 +2876,9 @@ const OrbiRadarPanel: React.FC<OrbiRadarPanelProps> = ({ stateRef, gameMode, hud
             items.push({ x: b.x, y: b.y, color: '#ef4444', size: 6, type: 'boss', pulse: true });
           }
         } else if (gameMode === 'demo') {
+          for (const n of core.vitalNet?.nodes ?? []) {
+            items.push({ x: n.x, y: n.y, color: n.lit ? rgbCss(energyMaterial(n.id).rim) : '#64748b', size: n.lit ? 4 : 2.5, type: 'node', pulse: Boolean(n.attackedBy) });
+          }
           if (core.corruptionZones) {
             core.corruptionZones.forEach((cz: any) => {
               if (cz.active) {
@@ -4289,6 +4303,31 @@ export default function NexusSerpentDemo() {
     echoHits: new Map<string, number>(), hitStop: 0, pop: 0, chomp: 0, savedRoom: 0
   });
   const feastWorldRef = useRef(createFeastWorld());
+  const selectedGuardianRef = useRef<string>('FOTON');
+  /** RV-16: desafío en curso. Null en cualquier partida normal. */
+  const dailyRef = useRef<Daily | null>(null);
+  const dailyFramesRef = useRef(0);
+  const today = dailyFor(dayKey(new Date()));
+  const [dailyLog, setDailyLog] = useState(() => parseDailyLog(safeGetLocalStorage(DAILY_KEY)));
+  const [pendingDaily, setPendingDaily] = useState<Daily | null>(null);
+  const [dailyResult, setDailyResult] = useState<{ result: DailyResult; best: boolean } | null>(null);
+  const seeded = <T,>(tag: string, run: () => T): T => dailyRef.current ? withSeed(`${dailyRef.current.day}:${tag}`, run) : run();
+  const finishDaily = (done: boolean) => {
+    const core = stateRef.current, daily = dailyRef.current, run = core.assaultRun;
+    if (!daily || !run) return;
+    const result: DailyResult = {
+      day: daily.day, number: daily.number, guardian: daily.guardian, rule: daily.rule.id, done,
+      score: Math.round(core.player.score), room: run.roomIndex, grades: [...(run.gradeHistory ?? [])].slice(0, DAILY_ROOMS),
+      streak: feastWorldRef.current.feast.best, seconds: Math.round(dailyFramesRef.current / 60)
+    };
+    const saved = recordDaily(parseDailyLog(safeGetLocalStorage(DAILY_KEY)), result);
+    safeSetLocalStorage(DAILY_KEY, JSON.stringify(saved.log));
+    recordFeast();
+    dailyRef.current = null;
+    setDailyLog(saved.log);
+    setDailyResult({ result, best: saved.best });
+    setGameState('START');
+  };
   const codexRef = useRef<Codex>(emptyCodex());
   const [showCodex, setShowCodex] = useState(false);
   useEffect(() => { codexRef.current = parseCodex(safeGetLocalStorage(CODEX_KEY)); }, []);
@@ -4329,7 +4368,7 @@ export default function NexusSerpentDemo() {
     const core = stateRef.current, run = core.assaultRun, world = feastWorldRef.current;
     if (!run) return;
     enemy.health = 0; enemy.devoured = true; world.chomp = 1;
-    const heal = Math.max(1, Math.round(run.maxHp * (enemy.isElite ? 0.08 : 0.03) * (currentLaw()?.id === 'memoria' ? 3 : 1)));
+    const heal = Math.max(1, Math.round(run.maxHp * (enemy.isElite ? 0.08 : 0.03) * (currentLaw()?.id === 'memoria' ? 3 : 1) * (dailyRef.current?.rule.devourHeal ?? 1)));
     run.hp = Math.min(run.maxHp, run.hp + heal);
     setAssaultRunHp(run.hp);
     core.player.energy = Math.min(220, core.player.energy + 6);
@@ -4391,7 +4430,7 @@ export default function NexusSerpentDemo() {
   const [objectives, setObjectives] = useState<DemoObjective[]>(INITIAL_DEMO_OBJECTIVES);
   const [completedBanner, setCompletedBanner] = useState<{ label: string; text: string } | null>(null);
   const [blackoutBanner, setBlackoutBanner] = useState<{ label: string; text: string } | null>(null);
-  const [isObjectivesMinimized, setIsObjectivesMinimized] = useState(false);
+  const [isObjectivesMinimized, setIsObjectivesMinimized] = useState(() => window.innerHeight < 560);
   const [endGameStats, setEndGameStats] = useState<SessionStats | null>(null);
   const [bestDemoRun, setBestDemoRun] = useState<BestDemoRun | null>(null);
   const [showInfiniteBanner, setShowInfiniteBanner] = useState(false);
@@ -4755,7 +4794,7 @@ export default function NexusSerpentDemo() {
     const core = stateRef.current;
     setObjectives([...core.objectives]);
 
-    setIsObjectivesMinimized(false);
+    setIsObjectivesMinimized(dimensions.height < 560);
     if (objectivesAutoMinimizeRef.current) clearTimeout(objectivesAutoMinimizeRef.current);
     objectivesAutoMinimizeRef.current = setTimeout(() => {
       setIsObjectivesMinimized(true);
@@ -4844,11 +4883,11 @@ export default function NexusSerpentDemo() {
     // 1. Reach Solar Stream
     const reachSolarStream = core.objectives.find(o => o.id === 'reach_solar_stream');
     if (reachSolarStream && !reachSolarStream.completed) {
-      const isSolarStreamOrBetter = p.evolution === 'SOLAR_STREAM' || p.evolution === 'GUARDIAN_SERPENT' || p.evolution === 'TITAN_SERPENT';
-      if (isSolarStreamOrBetter) {
+      // RV-16: se cumplía solo al empezar (la partida nace con 40 de energía y el umbral es 25).
+      if (evolutionOf(core).stage >= 3) {
         reachSolarStream.completed = true;
         reachSolarStream.completedAt = core.timeElapsed;
-        triggerObjectiveCompleted('reach_solar_stream', 'Alcanza Solar Stream', 'Absorbe energía suficiente para despertar tu primera evolución.');
+        triggerObjectiveCompleted('reach_solar_stream', 'Despierta Solar Stream', 'Tu serpiente alcanzó su primera gran evolución.');
       }
     }
 
@@ -4880,6 +4919,13 @@ export default function NexusSerpentDemo() {
         defeatSentinel.completedAt = core.timeElapsed;
         triggerObjectiveCompleted('defeat_sentinel', 'Derrota al Corrupted Core Sentinel', 'Purga el núcleo consciente de la infección Blackout.');
       }
+    }
+
+    const lightNetwork = core.objectives.find(o => o.id === 'light_network');
+    if (lightNetwork && !lightNetwork.completed && core.vitalNet?.awakened) {
+      lightNetwork.completed = true;
+      lightNetwork.completedAt = core.timeElapsed;
+      triggerObjectiveCompleted('light_network', 'Enciende los nueve nodos', 'La Red Vital despierta: las nueve energías son GAIA.');
     }
 
     // Check if all are completed
@@ -5009,6 +5055,7 @@ export default function NexusSerpentDemo() {
     vitalConnections: [] as { p1: number; p2: number }[],
     timeElapsed: 0,
     threatLevel: 0 as BlackoutThreatLevel,
+    vitalNet: null as VitalNet | null,
     corruptionZones: [] as CorruptionZone[],
     surgeTimer: 0, // time in seconds/ticks until next event or remaining in active event
     surgeActive: false,
@@ -5523,6 +5570,7 @@ export default function NexusSerpentDemo() {
     core.timeElapsed = 0;
     core.threatLevel = 0;
     core.corruptionZones = [];
+    core.vitalNet = gameMode === 'demo' ? createNet(core.arenaWidth, core.arenaSize, selectedGuardianRef.current.toLowerCase(), Math.random) : null;
     core.surgeTimer = 0;
     core.surgeActive = false;
     core.perfectPurgeEligible = true;
@@ -5657,9 +5705,15 @@ export default function NexusSerpentDemo() {
     
     // Spawn initial items
     spawnOrbsAndSingularities();
+    // Los nodos nacen despejados: enroscarse en ellos no debe castigar.
+    for (const n of core.vitalNet?.nodes ?? []) {
+      core.obstacles = core.obstacles.filter(o => Math.hypot(o.x - n.x, o.y - n.y) > 260);
+      core.orbs = core.orbs.filter(o => o.type !== 'BLACKOUT' || Math.hypot(o.x - n.x, o.y - n.y) > 230);
+    }
 
     if (gameMode === 'nexus_assault') {
-      spawnAssaultEnemiesForRoom(1);
+      if (dailyRef.current) core.player.targetLength += dailyRef.current.rule.body;
+      seeded('sala1', () => spawnAssaultEnemiesForRoom(1));
     }
     
     // Refresh display
@@ -5692,6 +5746,8 @@ export default function NexusSerpentDemo() {
       localStorage.removeItem("orbi_best_survival_time");
       localStorage.removeItem("orbi_best_survival_score");
       localStorage.removeItem(CODEX_KEY);
+      localStorage.removeItem(DAILY_KEY);
+      setDailyLog(parseDailyLog(null));
       codexRef.current = emptyCodex();
     } catch {
       // Ignore
@@ -5763,12 +5819,13 @@ export default function NexusSerpentDemo() {
   };
 
   // Spawn Corruption Zone
-  const spawnCorruptionZone = () => {
+  const spawnCorruptionZone = (target: VitalNode | null = null) => {
     const core = stateRef.current;
-    if (core.corruptionZones.filter(z => z.active || z.formingTimer !== undefined).length >= 3) return; // Prevent saturation
+    if (!target && core.corruptionZones.filter(z => z.active || z.formingTimer !== undefined).length >= 3) return; // Prevent saturation
 
-    const pos = findSafeSpawnPosition();
     const id = Math.random().toString(36).substring(2, 7);
+    if (target) target.attackedBy = id;
+    const pos = target ?? findSafeSpawnPosition();
 
     core.corruptionZones.push({
       id,
@@ -5777,15 +5834,64 @@ export default function NexusSerpentDemo() {
       radius: 180 + Math.random() * 80, // radius around 180 to 260
       intensity: 0.1,
       duration: 0,
-      maxDuration: 25, // stays for up to 25 seconds unless purified
+      maxDuration: target ? 34 : 25, // un ataque deja tiempo para cruzar el mapa
       purifiedAmount: 0,
       requiredPurification: 100, // needs 100 points of purification
       active: false,
       formingTimer: 60 // 1 second of warning at 60fps
     });
 
-    showTemporaryMessage("CORRUPCIÓN EN FORMACIÓN");
+    showTemporaryMessage(target ? `ATAQUE AL NODO ${target.id.toUpperCase()}` : "CORRUPCIÓN EN FORMACIÓN");
     triggerAudioSign("Corruption forming", "blackout");
+  };
+
+  /** RV-16: nodos, corrientes y regalos de la Red Vital. */
+  const updateRedVitalNetwork = (dt: number) => {
+    const core = stateRef.current, net = core.vitalNet, p = core.player;
+    if (!net || core.gameMode !== 'demo') return;
+    const fresh = tickNet(net, p, p.segments, dt);
+    if (hasGift(net, 'hydro') && p.energy < 100) p.energy = Math.min(100, p.energy + dt / 90);
+    if (hasGift(net, 'magne')) {
+      for (const o of core.orbs) {
+        if (o.type === 'BLACKOUT') continue;
+        const d = Math.hypot(p.x - o.x, p.y - o.y);
+        if (d < 240 && d > 1) { o.x += (p.x - o.x) / d * 5.5 * dt; o.y += (p.y - o.y) / d * 5.5 * dt; }
+      }
+    }
+    // Desde el segundo nodo, el Blackout ataca lo que ya encendiste con un ritmo que se puede aprender.
+    net.attackTimer -= dt / 60;
+    if (net.attackTimer <= 0) {
+      const target = chooseAttack(net, p, Math.random);
+      if (target) spawnCorruptionZone(target);
+      net.attackTimer = target ? nextAttackIn(litCount(net)) : 3;
+    }
+    // Defender también es cosa del cuerpo: enroscarse en el nodo atacado lo limpia.
+    for (const n of net.nodes) {
+      if (!n.attackedBy || Math.hypot(p.x - n.x, p.y - n.y) > NODE_REACH) continue;
+      const zone = core.corruptionZones.find(z => z.id === n.attackedBy && z.active);
+      if (zone) zone.purifiedAmount += (7 + p.segments.filter(q => Math.hypot(q.x - n.x, q.y - n.y) < NODE_REACH).length * 0.55) * dt / 60;
+    }
+    if (net.riding > 0.6 && !net.rode) { net.rode = true; triggerAudioSign('Corriente vital', 'nexus'); }
+    if (!fresh) return;
+    const lit = litCount(net);
+    p.score += 250 * lit;
+    p.energy = Math.min(220, p.energy + 25);
+    core.redVitalEvolutionEnergy = (core.redVitalEvolutionEnergy || 0) + 4;
+    p.pickupEvolutionEnergy = core.redVitalEvolutionEnergy;
+    core.camera.shakeTime = 14; core.camera.shakeIntensity = 5;
+    triggerBurstSparks(fresh.x, fresh.y, rgbCss(energyMaterial(fresh.id).rim), 'COLLECT_SHOCKWAVE', 26);
+    combatSfx.hatch();
+    if (lit < 9 || net.awakened) return;
+    // Canon: GAIA es la unión de las nueve energías. Al encender el noveno nodo, la serpiente es GAIA.
+    net.awakened = true; net.awakenAt = core.timeElapsed; net.giftTimer = 8;
+    core.redVitalEvolutionEnergy = Math.max(core.redVitalEvolutionEnergy, 120);
+    core.redVitalVisualStage = 8;
+    p.pickupEvolutionEnergy = core.redVitalEvolutionEnergy;
+    for (const n of net.nodes) { n.flash = 1; n.attackedBy = null; }
+    core.orbs = core.orbs.filter(o => o.type !== 'BLACKOUT');
+    for (const z of core.corruptionZones) z.purifiedAmount = z.requiredPurification;
+    core.camera.shakeTime = 40; core.camera.shakeIntensity = 9;
+    triggerAudioSign('Red Vital Estabilizada', 'evolve');
   };
 
   // Start Blackout Surge Event
@@ -6912,7 +7018,7 @@ export default function NexusSerpentDemo() {
             amount = Math.round(amount * NEXUS_GUARDIAN_PULSE_MODIFIER.purificationMultiplier);
             onGuardianResonance();
           }
-          zone.purifiedAmount += amount;
+          zone.purifiedAmount += amount * (hasGift(core.vitalNet, 'termo') ? 1.5 : 1);
           zone.intensity = Math.max(0, zone.intensity - 0.35);
 
           triggerBurstSparks(zone.x, zone.y, '#22d3ee', 'GRID_GLOW', 12);
@@ -6922,7 +7028,7 @@ export default function NexusSerpentDemo() {
             id: Math.random().toString(),
             x: zone.x,
             y: zone.y - 10,
-            text: `+${amount} PURITY`,
+            text: `+${amount} PUREZA`,
             color: '#fbbf24',
             life: 1.2,
             size: 14
@@ -7126,7 +7232,7 @@ export default function NexusSerpentDemo() {
         const d = Math.hypot(zone.x - p.x, zone.y - p.y);
         if (d < maxRadius + zone.radius) {
           const amount = d < zone.radius ? 40 : 20; // other guardians purify slightly less
-          zone.purifiedAmount += amount;
+          zone.purifiedAmount += amount * (hasGift(core.vitalNet, 'termo') ? 1.5 : 1);
           zone.intensity = Math.max(0, zone.intensity - 0.2);
 
           triggerBurstSparks(zone.x, zone.y, '#22d3ee', 'GRID_GLOW', 8);
@@ -7135,7 +7241,7 @@ export default function NexusSerpentDemo() {
             id: Math.random().toString(),
             x: zone.x,
             y: zone.y - 10,
-            text: `+${amount} PURITY`,
+            text: `+${amount} PUREZA`,
             color: '#22d3ee',
             life: 1.2,
             size: 13
@@ -7261,7 +7367,7 @@ export default function NexusSerpentDemo() {
             id: Math.random().toString(),
             x: s.x,
             y: s.y + 20,
-            text: "ENRAGE INTERRUPTED",
+            text: "FURIA INTERRUMPIDA",
             color: '#fbbf24',
             life: 1.5,
             size: 12
@@ -7275,6 +7381,7 @@ export default function NexusSerpentDemo() {
     if (p.evolution === 'GUARDIAN_SERPENT') {
       cooldown -= NEXUS_GUARDIAN_PULSE_MODIFIER.cooldownReduction;
     }
+    if (hasGift(core.vitalNet, 'kinetrix')) cooldown *= 0.7;
     setAbilityCooldownRemaining(cooldown);
     core.ability.cooldownRemaining = cooldown * 60; // cooldown in seconds
   };
@@ -10468,6 +10575,7 @@ export default function NexusSerpentDemo() {
     const world = feastWorldRef.current;
     if (enemy.isBoss && enemy.rush?.phase === 'stunned') finalDamage *= 1.5;
     if (context?.source === 'projectile') finalDamage *= FORMATIONS[world.formation.active].damage;
+    if (dailyRef.current) finalDamage *= context?.source === 'projectile' ? dailyRef.current.rule.shot : context?.source === 'resonance_loop' ? dailyRef.current.rule.loop : 1;
     let finalDamageInt = Math.round(finalDamage);
     // Último aliento: medio golpe mortal de disparo deja una presa que se puede devorar.
     if (context?.source === 'projectile' && !enemy.isBoss && !enemy.blackoutChild && !isPrey(enemy) && finalDamageInt >= enemy.health && Math.random() < 0.5) {
@@ -10715,6 +10823,8 @@ export default function NexusSerpentDemo() {
       nexusAssaultState.totalSGrades = (nexusAssaultState.totalSGrades ?? 0) + 1;
     }
 
+    if (dailyRef.current && nexusAssaultState.roomIndex >= DAILY_ROOMS) { finishDaily(true); return; }
+
     // IMPLEMENTACIÓN 5 — CURACIÓN REBALANCEADA
     const baseHealPercent = getAssaultRoomClearHealPercent(nexusAssaultState.roomType);
     let extraHealPercent = 0;
@@ -10754,7 +10864,7 @@ export default function NexusSerpentDemo() {
     });
 
     // Generate fresh upgrades list using the newly earned grade!
-    generateAssaultUpgrades();
+    seeded(`cartas${nexusAssaultState.roomIndex}`, generateAssaultUpgrades);
     const choices = (nexusAssaultState.upgradesAvailable && nexusAssaultState.upgradesAvailable.length >= 3)
       ? nexusAssaultState.upgradesAvailable
       : createGuaranteedAssaultUpgradeChoices();
@@ -10931,7 +11041,7 @@ export default function NexusSerpentDemo() {
         "PURIFICA EL ALTAR PARA RECUPERARTE"
       );
     } else if (roomType === 'boss') {
-      const boss = createNexusAssaultBoss(roomIndex, nexusAssaultState.room);
+      const boss = seeded(`sala${roomIndex}`, () => createNexusAssaultBoss(roomIndex, nexusAssaultState.room));
       nexusAssaultState.enemies = [boss];
       nexusAssaultState.currentBoss = boss;
 
@@ -10942,10 +11052,10 @@ export default function NexusSerpentDemo() {
 
       triggerBossIntroCinematic(boss);
     } else {
-      nexusAssaultState.enemies = spawnEnemiesForAssaultRoom(
+      nexusAssaultState.enemies = seeded(`sala${roomIndex}`, () => spawnEnemiesForAssaultRoom(
         run.roomIndex,
         nexusAssaultState.room
-      );
+      ));
 
       if (!nexusAssaultState.enemies || nexusAssaultState.enemies.length === 0) {
         nexusAssaultState.enemies = spawnFallbackAssaultEnemies(run.roomIndex);
@@ -12859,6 +12969,7 @@ export default function NexusSerpentDemo() {
       finalAmount *= 0.85; // 15% damage reduction from Core Stabilizer
     }
 
+    if (dailyRef.current) finalAmount *= dailyRef.current.rule.taken;
     finalAmount = Math.max(1, Math.round(finalAmount));
 
     core.assaultRun.hp = Math.max(0, core.assaultRun.hp - finalAmount);
@@ -12917,6 +13028,7 @@ export default function NexusSerpentDemo() {
     if (core.assaultRun.hp <= 0) {
       recordFeast();
       core.assaultRun.run.status = 'game_over';
+      if (dailyRef.current) { finishDaily(false); return; }
       setGameState('GAMEOVER');
       triggerAudioSign('Red vital purgada', 'reset');
     }
@@ -13162,13 +13274,14 @@ export default function NexusSerpentDemo() {
     const py = core.player.y;
 
     // RV-15: embestida con aviso y aturdimiento. Desde la fase 2, y siempre a partir de la sala 10.
-    if (boss.phase === 2 || (core.assaultRun.roomIndex ?? 1) >= 10) {
+    if (boss.phase === 2 || (core.assaultRun.roomIndex ?? 1) >= 10 || dailyRef.current?.rule.bossRush) {
       const before = boss.rush?.phase ?? 'idle';
       boss.rush = tickRush(boss.rush ?? createRush(), px - boss.x, py - boss.y, dt, boss.phase === 2);
       if (boss.rush.phase !== before) {
         if (boss.rush.phase === 'aim') combatSfx.bossAim();
         if (boss.rush.phase === 'rush') combatSfx.bossRush();
         if (boss.rush.phase === 'stunned') {
+          if (dailyRef.current) boss.rush = { ...boss.rush, timer: boss.rush.timer * dailyRef.current.rule.stun };
           core.camera.shakeTime = 16; core.camera.shakeIntensity = 7;
           core.floatingTexts.push({ id: 'stun_' + Math.random(), x: boss.x, y: boss.y - boss.radius - 34, text: '¡ATURDIDO! DAÑO +50%', color: '#ffe08a', life: 1.8, size: 20 });
         }
@@ -14088,6 +14201,7 @@ export default function NexusSerpentDemo() {
       applyAssaultDamageToEnemy(target, Math.round(strongest * 0.8), { element: h.element, source: 'hatchling' });
       triggerBurstSparks(target.x, target.y, '#ffffff', 'TAIL_SPARK', 4);
     });
+    dailyFramesRef.current += dt;
     const law = currentLaw();
     if (law?.id === 'eco') {
       world.trail.unshift({ x: p.x, y: p.y });
@@ -14267,6 +14381,7 @@ export default function NexusSerpentDemo() {
       }
       speedMult *= getEnemySpeedMultiplierFromStatus(enemy);
       if (law?.id === 'eco' && !enemy.isBoss) speedMult *= 1.25;
+      if (dailyRef.current && !enemy.isBoss) speedMult *= dailyRef.current.rule.foeSpeed;
 
       // RV-15: una presa apenas se mueve, no dispara y se devora con la cabeza.
       if (isPrey(enemy)) {
@@ -15953,7 +16068,11 @@ export default function NexusSerpentDemo() {
   };
 
   // Play and Start game triggers
-  const handleStartPlaying = (guardian: GuardianId) => {
+  const handleStartPlaying = (guardian: GuardianId, daily: Daily | null = null) => {
+    dailyRef.current = daily;
+    dailyFramesRef.current = 0;
+    selectedGuardianRef.current = guardian;
+    setDailyResult(null);
     setSelectedGuardian(guardian);
     setGameState('PLAYING');
     setSurvivalSummary(null); // Clear previous survival run summary
@@ -15988,6 +16107,19 @@ export default function NexusSerpentDemo() {
       triggerAudioSign('Iniciando Enlace de Red', 'evolve');
     }
   };
+
+  // El desafío necesita que React ya esté en modo Assault antes de iniciar la partida.
+  const playDaily = () => {
+    const daily = dailyFor(dayKey(new Date()));
+    setGameMode('nexus_assault');
+    setSelectedGuardian(daily.guardian as GuardianId);
+    setPendingDaily(daily);
+  };
+  useEffect(() => {
+    if (!pendingDaily || gameMode !== 'nexus_assault' || selectedGuardian !== pendingDaily.guardian) return;
+    setPendingDaily(null);
+    handleStartPlaying(pendingDaily.guardian as GuardianId, pendingDaily);
+  }, [pendingDaily, gameMode, selectedGuardian]);
 
   // Return to Choose Screen
   const handleBackToSelect = () => {
@@ -16393,6 +16525,10 @@ export default function NexusSerpentDemo() {
         if (core.ability.active && core.activeGuardian === 'AERO') {
           targetSpeed = currentStage.speed * theme.speedModifier * 2.2;
         }
+        if (core.gameMode === 'demo' && core.vitalNet) {
+          targetSpeed *= (hasGift(core.vitalNet, 'aero') ? 1.12 : 1) * (1 + (VEIN_SPEED - 1) * core.vitalNet.riding);
+        }
+        if (dailyRef.current) targetSpeed *= dailyRef.current.rule.speed;
         p.speed = p.speed * 0.88 + targetSpeed * 0.12;
 
         const assaultStatus = (core.gameMode === 'nexus_assault' && core.assaultRun) 
@@ -16858,7 +16994,7 @@ export default function NexusSerpentDemo() {
               core.perfectPurgeEligible = false;
 
               // Subtract stats
-              p.energy = Math.max(0, p.energy + orb.energyValue); // orb.energyValue is negative (-12)
+              p.energy = Math.max(0, p.energy + orb.energyValue * (hasGift(core.vitalNet, 'quantum') ? 0.5 : 1)); // orb.energyValue is negative (-12)
               p.score = Math.max(0, p.score + orb.scoreValue); // orb.scoreValue is negative (-25)
 
               // Call reserve hook
@@ -16889,7 +17025,7 @@ export default function NexusSerpentDemo() {
                 markTutorialStepCompleted('collect_energy');
               }
               core.consecutiveCollects++;
-              core.consecutiveTimer = COMBO_CONFIG.windowSeconds;
+              core.consecutiveTimer = COMBO_CONFIG.windowSeconds * (hasGift(core.vitalNet, 'aton') ? 1.9 : 1);
 
               // Calculate combo multiplier
               const multiplier = Math.min(
@@ -16897,7 +17033,7 @@ export default function NexusSerpentDemo() {
                 1.0 + (core.consecutiveCollects - 1) * COMBO_CONFIG.pointMultiplierStep
               );
 
-              const finalPoints = Math.round(orb.scoreValue * multiplier);
+              const finalPoints = Math.round(orb.scoreValue * multiplier * (hasGift(core.vitalNet, 'foton') ? 1.25 : 1));
               p.score += finalPoints;
 
               let energyAwarded = 0;
@@ -17060,6 +17196,7 @@ export default function NexusSerpentDemo() {
               if (p.evolution === 'GUARDIAN_SERPENT') {
                 damageFactor *= (1 - NEXUS_GUARDIAN_RESISTANCE.blackoutDamageReduction);
               }
+              if (hasGift(core.vitalNet, 'h2nova')) damageFactor *= 0.65;
               const damageTaken = Math.round(obs.energyDamage * damageFactor);
               p.energy = Math.max(0, p.energy - damageTaken);
               p.score = Math.max(0, p.score - obs.scorePenalty);
@@ -17124,14 +17261,18 @@ export default function NexusSerpentDemo() {
         core.timeElapsed += (1 / 60) * dt;
 
         // Process Corrupted Core Sentinel State Machine
+        updateRedVitalNetwork(dt);
         if (core.sentinel) {
           updateSentinel(dt);
         } else if (core.statsExtra.sentinelsEncountered === 0) {
           // Verify Sentinel spawning conditions
-          const purifiedZonesCount = core.corruptionZones.filter(z => z.purifiedAmount >= 100).length;
+          // RV-16: antes contaba zonas purificadas aún presentes, y se borran al purificarse: el Centinela nunca llegaba.
+          const purifiedZonesCount = core.statsExtra.zonesPurified;
           const isSolarStreamOrBetter = p.evolution === 'SOLAR_STREAM' || p.evolution === 'GUARDIAN_SERPENT' || p.evolution === 'TITAN_SERPENT';
           
-          if (core.timeElapsed >= SENTINEL_SPAWN_CONFIG.minTimeSeconds &&
+          if (core.vitalNet?.awakened && core.timeElapsed > core.vitalNet.awakenAt + 6) {
+            spawnSentinel();
+          } else if (core.timeElapsed >= SENTINEL_SPAWN_CONFIG.minTimeSeconds &&
               purifiedZonesCount >= SENTINEL_SPAWN_CONFIG.requiredPurifiedZones &&
               isSolarStreamOrBetter &&
               core.threatLevel >= 3) {
@@ -17155,8 +17296,9 @@ export default function NexusSerpentDemo() {
         threatScore += evoInfluence;
 
         // Blackout elements counts
-        threatScore += blackoutOrbsCount * 8;
-        threatScore += obstacleCount * 5;
+        // RV-16: el mapa nace con ~11 orbes y 18 fragmentos; contarlos ponía la amenaza en crítico desde el segundo cero.
+        threatScore += Math.max(0, blackoutOrbsCount - 12) * 8;
+        threatScore += Math.max(0, obstacleCount - 18) * 5;
 
         // Map threatScore to level
         let newThreatLevel: BlackoutThreatLevel = 0;
@@ -17292,6 +17434,7 @@ export default function NexusSerpentDemo() {
             core.consecutiveTimer = COMBO_CONFIG.windowSeconds;
 
             core.statsExtra.zonesPurified++;
+            if (core.vitalNet) resolveAttack(core.vitalNet, zone.id, true);
 
             // Shiny reward explosions
             triggerBurstSparks(zone.x, zone.y, '#22d3ee', 'GRID_GLOW', 30);
@@ -17325,6 +17468,8 @@ export default function NexusSerpentDemo() {
           }
 
           if (zone.duration >= zone.maxDuration) {
+            const lost = core.vitalNet ? resolveAttack(core.vitalNet, zone.id, false) : null;
+            if (lost) { showTemporaryMessage(`NODO ${lost.id.toUpperCase()} APAGADO`); triggerAudioSign('Nodo apagado', 'blackout'); }
             triggerBurstSparks(zone.x, zone.y, '#6b21a8', 'BLACKOUT_SMOKE', 25);
             core.floatingTexts.push({
               id: Math.random().toString(),
@@ -17418,15 +17563,9 @@ export default function NexusSerpentDemo() {
               stage: 'SOLAR_STREAM'
             };
             
-            setEvolveOverlay({
-              visible: true,
-              title: 'SOLAR STREAM DESPIERTA',
-              subtitle: 'EL NEXUS RESPONDE'
-            });
-            setTimeout(() => {
-              setEvolveOverlay(prev => ({ ...prev, visible: false }));
-            }, 1500);
-          } else if (desiredStage === 'GUARDIAN_SERPENT') {
+            showTemporaryMessage('SOLAR STREAM DESPIERTA');
+          } else if (desiredStage === 'GUARDIAN_SERPENT' && !core.statsExtra.nexusGuardianReached) {
+            // RV-16: una vez por partida y sin tapar el juego. La energía sube y baja; el cartel se repetía en cada cruce.
             onNexusGuardianAwakened();
             core.statsExtra.nexusGuardianReached = true;
             core.evolutionCinematic = {
@@ -17438,9 +17577,7 @@ export default function NexusSerpentDemo() {
             const hasPurifiedZone = core.statsExtra.zonesPurified >= NEXUS_GUARDIAN_REQUIREMENTS.optionalPurifiedZones;
             const hasSurvivedSurge = core.statsExtra.blackoutSurgesSurvived >= NEXUS_GUARDIAN_REQUIREMENTS.optionalSurgesSurvived;
             
-            let subtitle = 'FOTON RESPONDE A LA RED VITAL';
             if (hasPurifiedZone || hasSurvivedSurge) {
-              subtitle = 'RESONANCIA FOTON: LA RED VITAL DESPIERTA';
               triggerBurstSparks(p.x, p.y, '#22d3ee', 'GRID_GLOW', 30);
               triggerBurstSparks(p.x, p.y, '#fbbf24', 'SOLAR_SPARK', 30);
             }
@@ -17464,14 +17601,6 @@ export default function NexusSerpentDemo() {
               size: 18
             });
 
-            setEvolveOverlay({
-              visible: true,
-              title: 'GUARDIÁN DEL NEXUS DESPIERTO',
-              subtitle: subtitle
-            });
-            setTimeout(() => {
-              setEvolveOverlay(prev => ({ ...prev, visible: false }));
-            }, 2250);
           }
 
           p.evolution = desiredStage;
@@ -17666,7 +17795,11 @@ export default function NexusSerpentDemo() {
           drawCorruptionZones(ctx);
 
           // Capa 3: Subtle Red Vital Network curved pathways
-          drawSubtleCurvesVitalNetwork(ctx);
+          if (core.vitalNet) {
+            const seen = getViewportCamera();
+            drawNetwork(ctx, core.vitalNet, { centerX: seen.centerX, centerY: seen.centerY, width: seen.viewW / seen.zoom, height: seen.viewH / seen.zoom },
+              core.vitalEnergyWind, core.player, core.lowEffectsMode === true);
+          } else drawSubtleCurvesVitalNetwork(ctx);
 
           // Render food Orbs
           drawIntenseHighGlowOrbs(ctx);
@@ -17707,6 +17840,12 @@ export default function NexusSerpentDemo() {
           ctx.scale(dpr, dpr);
           if (currentLaw()?.id === 'memoria') drawMemoryFilter(ctx, dimensions.width, dimensions.height);
           drawOffscreenThreats(ctx);
+          if (core.vitalNet) {
+            const seen = getViewportCamera();
+            drawNodeCompass(ctx, core.vitalNet, { centerX: seen.centerX, centerY: seen.centerY, width: seen.viewW / seen.zoom, height: seen.viewH / seen.zoom },
+              seen.zoom, dimensions.width, dimensions.height, core.player, core.vitalEnergyWind);
+            drawNetworkHud(ctx, core.vitalNet, dimensions.width, dimensions.height, core.vitalEnergyWind);
+          }
           if ((core.gameMode === 'nexus_assault' && core.assaultRun?.run?.status === 'combat') || core.gameMode === 'infinite') {
             const world = feastWorldRef.current;
             drawFeastHud(ctx, dimensions.width, dimensions.height, world.feast, world.formation.active, world.pop, currentLaw());
@@ -17801,6 +17940,9 @@ export default function NexusSerpentDemo() {
       for (const a of core.survival.antiSerpents ?? []) {
         if (a.alive) hostiles.push({ x: a.x, y: a.y, radius: a.radius, isBoss: a.isAlpha === true });
       }
+    }
+    if (core.gameMode === 'demo' && core.sentinel && !core.sentinel.defeated) {
+      hostiles.push({ x: core.sentinel.x, y: core.sentinel.y, radius: core.sentinel.radius, isBoss: true });
     }
     if (hostiles.length === 0) return;
     const cam = getViewportCamera();
@@ -19095,7 +19237,7 @@ export default function NexusSerpentDemo() {
 
       {/* CORRUPTED CORE SENTINEL BOSS HUD */}
       {gameState === 'PLAYING' && sentinelUI && !sentinelUI.defeated && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-full max-w-md px-4 pointer-events-none flex flex-col gap-1.5 animate-fade-in">
+        <div className={`absolute left-1/2 -translate-x-1/2 z-30 w-full max-w-md px-4 pointer-events-none flex flex-col gap-1.5 animate-fade-in ${dimensions.height < 560 ? "top-14" : "top-[156px]"}`}>
           {/* Boss Info Header */}
           <div className="flex justify-between items-end px-1">
             <div className="flex flex-col">
@@ -19107,7 +19249,7 @@ export default function NexusSerpentDemo() {
                 sentinelUI.phase === 'enraged' ? 'text-rose-400 animate-pulse' :
                 sentinelUI.phase === 'vulnerable' ? 'text-amber-400' : 'text-slate-100'
               }`}>
-                SENTINEL DE CORE CORRUPTO
+                CENTINELA CORRUPTO
               </h2>
             </div>
             <div className="text-right font-mono text-[9px] text-slate-400">
@@ -19211,7 +19353,7 @@ export default function NexusSerpentDemo() {
                 />
           {/* Left-side objectives checklist panel (Demo Mode only) */}
           {gameMode === 'demo' && (
-            <div className={`relative transition-all duration-300 max-w-xs pointer-events-auto ${
+            <div className={`${dimensions.height < 560 ? 'absolute left-0 top-12 w-72' : 'relative'} transition-all duration-300 max-w-xs pointer-events-auto ${
               isObjectivesMinimized ? '-translate-x-[calc(100%-24px)] opacity-60 hover:opacity-100' : 'translate-x-0'
             }`}>
               <div className="bg-[#030712]/92 border border-cyan-500/20 rounded-xl p-4 backdrop-blur-md shadow-2xl relative">
@@ -19233,7 +19375,7 @@ export default function NexusSerpentDemo() {
                     </span>
                   </div>
                   <span className="font-mono text-[9px] bg-cyan-950/50 border border-cyan-500/20 px-1.5 py-0.5 text-cyan-400 rounded">
-                    {objectives.filter(o => o.completed).length}/4 COMPLETO
+                    {objectives.filter(o => o.completed).length}/{objectives.length} COMPLETO
                   </span>
                 </div>
 
@@ -19730,7 +19872,7 @@ export default function NexusSerpentDemo() {
 
       {/* Sliding Objective Completed Toast/Banner */}
       {completedBanner && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in">
+        <div className={`absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in ${gameMode === "demo" ? (dimensions.height < 560 ? "top-14" : "bottom-[25%]") : "top-24"}`}>
           <div className="bg-slate-950/95 border-2 border-[#fbbf24] p-3 rounded-xl shadow-[0_0_25px_rgba(251,191,36,0.35)] flex items-center gap-3 backdrop-blur-md">
             <div className="w-8 h-8 rounded-full bg-yellow-950/50 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-bounce shrink-0 shadow-[0_0_10px_rgba(251,191,36,0.2)]">
               <Sparkles className="w-4 h-4" />
@@ -19823,6 +19965,8 @@ export default function NexusSerpentDemo() {
               Una pequeña chispa solar de energía ORBI despierta dentro de la Red Vital. Absorbe orbes de luz codificados para evolucionar tu flujo de plasma continuo hacia un Guardián de Luz espectacular.
             </p>
 
+            <DailyStrip daily={today} best={dailyLog.best[today.day]} tries={dailyLog.tries[today.day] ?? 0} onPlay={playDaily} />
+
             {/* Mode selection columns */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5 w-full mb-8">
               {/* CARD 1: RED VITAL */}
@@ -19838,11 +19982,11 @@ export default function NexusSerpentDemo() {
                     RED VITAL
                   </h3>
                   <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
-                    Evoluciona, purifica la Red Vital y derrota al Sentinel.
+                    Enciende los nueve nodos, defiéndelos del Blackout y despierta a GAIA.
                   </p>
                   <div className="border-t border-white/5 pt-2.5 mb-4">
                     <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
-                    <span className="font-sans text-[10px] text-cyan-300">Primera partida / experiencia guiada.</span>
+                    <span className="font-sans text-[10px] text-cyan-300">Explorar / reconstruir / primera partida.</span>
                   </div>
                 </div>
                 <button
@@ -20039,6 +20183,7 @@ export default function NexusSerpentDemo() {
             </div>
 
             {/* REBOOT 1.0 — MODAL INTERFACE RENDERERS (Parte 3, 4, 11) */}
+            {dailyResult && <DailyResultPanel result={dailyResult.result} isBest={dailyResult.best} onRetry={playDaily} onClose={() => setDailyResult(null)} />}
             {showCodex && <SerpentCodex codex={codexRef.current} onClose={() => setShowCodex(false)} />}
 
             {showAboutModal && (
@@ -20584,7 +20729,7 @@ export default function NexusSerpentDemo() {
 
                   <span className="font-mono text-[9px] text-slate-300 uppercase tracking-widest bg-cyan-950/45 border border-cyan-500/10 px-2.5 py-1 rounded">
                     {calculateDemoRank(endGameStats) === 'ORBI_PRIME' ? 'ORBI PRIME' :
-                     calculateDemoRank(endGameStats) === 'S' ? 'FOTON PRIME CANDIDATE' :
+                     calculateDemoRank(endGameStats) === 'S' ? 'CANDIDATO A PRIME' :
                      calculateDemoRank(endGameStats) === 'A' ? 'SOLAR GUARDIAN' :
                      calculateDemoRank(endGameStats) === 'B' ? 'NEXUS STABILIZER' :
                      'SPARK SURVIVOR'}
@@ -20626,8 +20771,8 @@ export default function NexusSerpentDemo() {
                     <span className="text-emerald-400 font-bold text-right">{endGameStats.zonesPurified} / 2</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">SURGES SOBREVIVIDOS:</span>
-                    <span className="text-indigo-400 font-bold text-right">{endGameStats.surgesSurvived} SURGES</span>
+                    <span className="text-slate-500 text-left">OLEADAS SOBREVIVIDAS:</span>
+                    <span className="text-indigo-400 font-bold text-right">{endGameStats.surgesSurvived}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500 text-left">CENTINELA DERROTADO:</span>
@@ -20656,7 +20801,7 @@ export default function NexusSerpentDemo() {
                   <div className="mt-4 pt-3 border-t border-white/5 text-[10px] font-mono flex items-center justify-between text-slate-400">
                     <span>MÁXIMO DE RED VITAL HISTÓRICO:</span>
                     <span className="text-[#fbbf24] font-bold">
-                      {bestDemoRun.score} PTS (RANK {bestDemoRun.rank === 'ORBI_PRIME' ? 'PRIME' : bestDemoRun.rank})
+                      {bestDemoRun.score} PTS (RANGO {bestDemoRun.rank === 'ORBI_PRIME' ? 'PRIME' : bestDemoRun.rank})
                     </span>
                   </div>
                 )}
@@ -21118,7 +21263,7 @@ export default function NexusSerpentDemo() {
                       <span className="text-green-400 font-bold text-right">{stateRef.current.statsExtra.zonesPurified}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">SURGES SOBREVIVIDOS:</span>
+                      <span className="text-slate-500 text-left">OLEADAS SOBREVIVIDAS:</span>
                       <span className="text-indigo-400 font-bold text-right">{stateRef.current.statsExtra.blackoutSurgesSurvived}</span>
                     </div>
                   </>
@@ -21135,11 +21280,11 @@ export default function NexusSerpentDemo() {
                   <div className="border-t border-white/5 pt-2 mt-1 text-left">
                     <div className="flex justify-between items-center text-slate-400 text-[10px] uppercase font-bold tracking-wider mb-1">
                       <span>PROGRESO DE SECTOR:</span>
-                      <span className="text-cyan-400">{objectives.filter(o => o.completed).length} / 4</span>
+                      <span className="text-cyan-400">{objectives.filter(o => o.completed).length} / {objectives.length}</span>
                     </div>
                     <div className="w-full h-1 rounded bg-slate-950 border border-white/5 overflow-hidden">
                       <div className="h-full bg-cyan-400 rounded-sm"
-                           style={{ width: `${(objectives.filter(o => o.completed).length / 4) * 100}%` }} />
+                           style={{ width: `${(objectives.filter(o => o.completed).length / objectives.length) * 100}%` }} />
                     </div>
                     <div className="flex flex-col gap-1 mt-2 text-[9px] leading-tight text-slate-400">
                       {objectives.map(o => (

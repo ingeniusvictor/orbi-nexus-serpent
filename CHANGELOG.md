@@ -6,6 +6,15 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-16 — La Red Vital vive y desafío diario (2026-12-24)
+
+- **Corregido (grave):** Red Vital no se podía ganar. El Centinela exigía dos zonas purificadas *presentes*, pero se borran al purificarse. Prueba previa: 16 zonas en 324 s y ningún Centinela.
+- **Corregido:** la amenaza marcaba «Nivel 3» desde el segundo cero; el primer objetivo se cumplía solo; un cartel a pantalla completa tapaba el juego en cada cruce de energía y decía «Foton» con cualquier guardián; la barra del Centinela quedaba bajo otro panel; en teléfono la pausa salía de la pantalla.
+- **Añadido:** nueve nodos, uno por energía. Enroscarse los enciende; cada uno da un regalo; entre nodos encendidos corre una corriente (+35 % de velocidad). El Blackout ataca lo encendido y hay que defenderlo.
+- **Canon aplicado:** al encender las nueve energías la serpiente es GAIA, aunque no haya llegado al umbral de 120.
+- **Añadido:** desafío diario de 10 salas, una vida, guardián y regla del día; mismas salas para todos. Marca local y resultado para copiar.
+- **Pruebas:** `npm run qa:rv16`. Detalle en `docs/RV16_RED_VITAL_Y_DESAFIO.md`. **Pendiente:** dificultad con jugadores, sonido, teléfono real, FPS con GPU y tabla en línea.
+
 ### RV-15 — Mecánicas, nostalgia y multiverso (2026-12-24)
 
 - Devorar presas debilitadas, racha con multiplicador y roce de proyectiles.

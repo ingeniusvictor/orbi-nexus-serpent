@@ -21,7 +21,7 @@ const checks = [
    src.includes('drawAssaultResonancePreview(') &&
    src.indexOf('drawAssaultResonancePreview(') > src.indexOf('drawNexusAssaultRoom(ctx, dt);')],
   ['HUD identifies active resonance damage',
-   src.includes('CERCO DE RESONANCIA') && src.includes('DAÑO DE ÁREA · AS-R2')],
+   src.includes('CERCO DE RESONANCIA') && src.includes('DAÑO DE ÁREA</div>')],
   ['Damage applies only on new valid closures in Assault',
    src.includes('if (outcome.closedNow && outcome.state.active)') &&
    src.includes('calculateResonanceHits(') && src.includes("source: 'resonance_loop'")],

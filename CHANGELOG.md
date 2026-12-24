@@ -6,6 +6,13 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### ASSAULT-RV-13 — Transición de salas, protección del dibujo y lectura (2026-12-24)
+- **Corregido:** el jugador saltaba hasta 2.209 px al centro antiguo en cada cambio de sala; un error de dibujo dejaba la pantalla sin actores para siempre; el velo exterior oscurecía la arena; el tiempo de sala no se reiniciaba y hundía la nota; el HUD mostraba una sala de más.
+- **Añadido:** flechas hacia hostiles fuera de pantalla y sacudida de impacto visible.
+- **Modificado:** cielo con paralaje en los cuatro modos, cuadrícula de Assault y columnas del HUD sin solapes.
+- **Pruebas:** `npm run qa:assault-rv13`. Detalle y pendientes en `docs/RV13_DIAGNOSTICO_Y_PLAN_2026-12-24.md`.
+- **Pendiente:** prueba manual del creador.
+
 ### ORBI-ECO-01 / ASSAULT-RV-01 — Prismas ORBI y reconexión gratuita (2026-11-03)
 - Nuevo catálogo reutilizable `src/economy/orbiEconomy.ts`: **Prismas ORBI (OPR)**, moneda virtual del universo ORBI, identificador compartible entre juegos, contratos tipados para ledger/billetera futura y oferta de reconexión de referencia **30 OPR**, deshabilitada. **No hay compras, pagos reales, balances ni sincronización entre juegos.**
 - `src/gameplay/assault/assaultRevive.ts`: una reconexión gratis por partida de Assault con **60 % de HP** y **escudo de 3 s**, seguida de opción premium futura **deshabilitada**.

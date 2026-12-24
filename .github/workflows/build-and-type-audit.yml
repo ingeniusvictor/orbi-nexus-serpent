@@ -53,6 +53,8 @@ jobs:
         run: bun run qa:assault-rv11
       - name: Validate RV-12 camera/body watchdog and regressions
         run: bun run qa:assault-rv12
+      - name: Validate RV-13 room transition, frame guard and view space
+        run: bun run qa:assault-rv13
       - name: Build web application
         run: bun run build
       - name: Upload build artifact

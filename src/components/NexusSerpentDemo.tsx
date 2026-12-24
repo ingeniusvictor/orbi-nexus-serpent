@@ -43,6 +43,8 @@ import { isGaiaSupremeUnlocked, drawGaiaSupremeForm } from '../gameplay/assault/
 import { selectAssaultFormation } from '../gameplay/assault/tacticalFormations';
 import { ARTILLERY_LOCK_FRAMES, getArtilleryTelegraph, normalizedAim } from '../gameplay/assault/artilleryTelegraph';
 import { nextCharge, flankVelocity, splitAllowance } from '../gameplay/assault/blackoutIntelligence';
+import { createFrameErrorReporter, recoverCanvasContext } from '../gameplay/render/frameGuard';
+import { offscreenMarkers, shakeOffset, tileStar } from '../gameplay/render/viewSpace';
 import { validateAssaultVisual, repairAssaultEnemyPositions, resolveAssaultCamera, shouldUseSerpentBossSilhouette } from '../gameplay/assault/visualContinuity';
 import { drawSerpentBossForm } from '../gameplay/assault/serpentBossVisual';
 import { eligibleAdvancedMutations, calculateAdvancedMutationImpact } from '../gameplay/assault/advancedMutations';
@@ -1649,6 +1651,12 @@ class WebSynthEngine {
 
 const synthEngineInstance = new WebSynthEngine();
 
+// RV-13: errores de fotograma registrados una vez por ventana, nunca silenciosos.
+const reportFrameError = createFrameErrorReporter(
+  (...args) => console.error(...args), () => Date.now());
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
 const NEXUS_ASSAULT_SPEED_CONFIG = {
   baseSpeedMultiplier: 0.78,
   maxSpeedMultiplier: 1.18,
@@ -2155,7 +2163,7 @@ const OrbiModeStagePanel: React.FC<OrbiModeStagePanelProps> = ({ gameMode, state
     accentBorder = 'border-purple-500/20';
   } else if (gameMode === 'nexus_assault') {
     modeTitle = 'NEXUS ASSAULT';
-    stageLabel = `SALA ${state.assaultRun ? state.assaultRun.roomIndex + 1 : 1}`;
+    stageLabel = `SALA ${state.assaultRun ? state.assaultRun.roomIndex : 1}`;
     const cleared = state.assaultRun?.roomCleared;
     statusLabel = cleared ? '✓ SALA DESPEJADA' : '⚔ EN COMBATE';
     statusColor = cleared ? 'text-emerald-400 animate-pulse' : 'text-amber-400';
@@ -2326,7 +2334,7 @@ const OrbiResourcePanel: React.FC<OrbiResourcePanelProps> = ({
     score = stats.score;
     record = stats.highScore;
     secondValue = `${Math.floor(stats.length)}`;
-    secondLabel = 'NÚCLEOS';
+    secondLabel = 'LONGITUD';
   } else {
     score = stats.score;
     record = stats.highScore;
@@ -2352,7 +2360,7 @@ const OrbiResourcePanel: React.FC<OrbiResourcePanelProps> = ({
     const bSs = (bSec % 60).toString().padStart(2, '0');
     bestTimeValue = `${bMm}:${bSs}`;
   } else if (gameMode === 'nexus_assault') {
-    activeTimeValue = `${(state.assaultRun?.roomClearTimer ?? 0).toFixed(1)}s`;
+    activeTimeValue = `${(state.assaultRun?.roomClearDuration ?? 0).toFixed(1)}s`;
     bestTimeValue = 'COMBATE';
     activeTimeLabel = 'TIEMPO SALA';
   } else {
@@ -6177,10 +6185,9 @@ export default function NexusSerpentDemo() {
       // reduced browser/game zoom. Keeping the reset-time camera coordinates
       // fixed caused the serpent to disappear beyond the initial viewport.
       // For an axis that fits entirely, keep that axis centered on the world.
-      if (core.gameState === 'PLAYING') {
-        centerX = core.player.x;
-        centerY = core.player.y;
-      }
+      // RV-13: también en pausa; antes la vista saltaba al abrir el menú.
+      centerX = core.player.x;
+      centerY = core.player.y;
       centerX = halfW >= cameraWorldWidth / 2
         ? cameraWorldWidth / 2
         : Math.max(halfW, Math.min(cameraWorldWidth - halfW, centerX));
@@ -11017,6 +11024,8 @@ export default function NexusSerpentDemo() {
     nexusAssaultState.waveClearTimer = 0;
     nexusAssaultState.noEnemySoftlockTimer = 0;
     nexusAssaultState.damageTakenThisRoom = 0;
+    // RV-13: el tiempo se acumulaba entre salas y hundía la nota (y con ella la rareza).
+    nexusAssaultState.roomClearDuration = 0;
 
     clearAssaultCombatResidue();
 
@@ -15653,18 +15662,27 @@ export default function NexusSerpentDemo() {
     const isLowEffects = core.lowEffectsMode === true;
     const gridSpacing = isLowEffects ? 200 : 100;
 
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.04)';
-    ctx.lineWidth = 1.0;
-    for (let x = boxMinX; x <= boxMaxX; x += gridSpacing) {
+    // RV-13: solo las líneas visibles, y una maestra cada 500 px para percibir el avance.
+    const gridCam = getViewportCamera();
+    const gridHalfW = gridCam.viewW / gridCam.zoom / 2;
+    const gridHalfH = gridCam.viewH / gridCam.zoom / 2;
+    const gridX0 = Math.max(boxMinX, Math.floor((gridCam.centerX - gridHalfW) / gridSpacing) * gridSpacing);
+    const gridX1 = Math.min(boxMaxX, gridCam.centerX + gridHalfW);
+    const gridY0 = Math.max(boxMinY, Math.floor((gridCam.centerY - gridHalfH) / gridSpacing) * gridSpacing);
+    const gridY1 = Math.min(boxMaxY, gridCam.centerY + gridHalfH);
+    for (const major of [false, true]) {
+      const step = major ? 500 : gridSpacing;
+      ctx.strokeStyle = major ? 'rgba(34, 211, 238, 0.13)' : 'rgba(34, 211, 238, 0.05)';
+      ctx.lineWidth = major ? 1.5 : 1;
       ctx.beginPath();
-      ctx.moveTo(x, boxMinY);
-      ctx.lineTo(x, boxMaxY);
-      ctx.stroke();
-    }
-    for (let y = boxMinY; y <= boxMaxY; y += gridSpacing) {
-      ctx.beginPath();
-      ctx.moveTo(boxMinX, y);
-      ctx.lineTo(boxMaxX, y);
+      for (let x = Math.ceil(gridX0 / step) * step; x <= gridX1; x += step) {
+        ctx.moveTo(x, gridY0);
+        ctx.lineTo(x, gridY1);
+      }
+      for (let y = Math.ceil(gridY0 / step) * step; y <= gridY1; y += step) {
+        ctx.moveTo(gridX0, y);
+        ctx.lineTo(gridX1, y);
+      }
       ctx.stroke();
     }
     ctx.restore();
@@ -15673,7 +15691,9 @@ export default function NexusSerpentDemo() {
     ctx.save();
     ctx.beginPath();
     ctx.rect(-ASSAULT_WORLD_WIDTH, -ASSAULT_WORLD_HEIGHT, ASSAULT_WORLD_WIDTH * 3, ASSAULT_WORLD_HEIGHT * 3); // outside full world
-    createRoomPath(0); // inner shape
+    // RV-13: el hueco va en el MISMO trazado. createRoomPath() empieza uno nuevo, descartaba el
+    // rectángulo exterior y este velo del 75 % oscurecía la arena en vez de su exterior.
+    ctx.rect(0, 0, ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT);
     ctx.fillStyle = 'rgba(2, 1, 8, 0.75)'; // dark semi-transparent space outside
     ctx.fill('evenodd');
     ctx.restore();
@@ -16310,6 +16330,7 @@ export default function NexusSerpentDemo() {
         }
       }
 
+      try {
       if (core.gameState === 'PLAYING') {
         const p = core.player;
 
@@ -16638,13 +16659,9 @@ export default function NexusSerpentDemo() {
           p.vx = 0;
           p.vy = 0;
           p.speed = 0;
-          if (assaultStatus === 'transition_next_room') {
-            const targetX = 1425;
-            const targetY = 1425;
-            const lerpFactor = 1 - Math.pow(0.08, dt);
-            p.x += (targetX - p.x) * lerpFactor;
-            p.y += (targetY - p.y) * lerpFactor;
-          }
+          // RV-13: la serpiente conserva su lugar entre salas. Antes se la arrastraba a
+          // (1425, 1425), centro de la arena antigua, y saltaba hasta 2.200 px en un
+          // fotograma: los hostiles quedaban fuera de pantalla y el cuerpo se rompía.
         } else {
           // Handle keyboard targetAngle redirection if keyboard control is active
           if (core.activeControlMode === 'keyboard') {
@@ -17055,7 +17072,7 @@ export default function NexusSerpentDemo() {
         const halfH = dimensions.height / 2;
         {
           if (cam.x < halfW) cam.x = halfW;
-          if (cam.x > size - halfW) cam.x = size - halfW;
+          if (cam.x > worldWidth - halfW) cam.x = Math.max(halfW, worldWidth - halfW);
           if (cam.y < halfH) cam.y = halfH;
           if (cam.y > size - halfH) cam.y = size - halfH;
         }
@@ -17782,6 +17799,10 @@ export default function NexusSerpentDemo() {
           updateObjectives(dt);
         }
       }
+      } catch (error) {
+        // RV-13: un fallo de simulación no debe impedir dibujar el estado actual.
+        reportFrameError('simulación', error, { mode: core.gameMode, room: core.assaultRun?.roomIndex });
+      }
 
       // --------------------------------------------------------
       // RENDER CANVAS (REBOOT 0.9 — HD Responsive Scaling & DPR)
@@ -17808,6 +17829,7 @@ export default function NexusSerpentDemo() {
 
         ctx.imageSmoothingEnabled = true;
 
+        try {
         ctx.save();
         ctx.scale(dpr, dpr);
 
@@ -17819,7 +17841,11 @@ export default function NexusSerpentDemo() {
         if (core.gameMode === 'nexus_assault') ensureAssaultVisualContinuity('before camera');
         const cam = core.camera;
         const { viewW, viewH, zoom: renderZoom, centerX: renderCenterX, centerY: renderCenterY } = getViewportCamera();
-        ctx.translate(viewW / 2, viewH / 2);
+        // RV-13: la sacudida de impactos se calculaba pero la cámara de dibujo la ignoraba.
+        const shake = core.gameState === 'PLAYING'
+          ? shakeOffset(cam.shakeTime, cam.shakeIntensity, now * 0.05, prefersReducedMotion())
+          : { x: 0, y: 0 };
+        ctx.translate(viewW / 2 + shake.x, viewH / 2 + shake.y);
         ctx.scale(renderZoom, renderZoom);
         ctx.translate(-renderCenterX, -renderCenterY);
 
@@ -17922,6 +17948,18 @@ export default function NexusSerpentDemo() {
         }
 
         ctx.restore();
+
+        if (core.gameState === 'PLAYING' && !cinematicActiveRef.current) {
+          ctx.save();
+          ctx.scale(dpr, dpr);
+          drawOffscreenThreats(ctx);
+          ctx.restore();
+        }
+        } catch (error) {
+          // RV-13: sin esto, un solo error dejaba matriz y recorte corruptos para siempre.
+          reportFrameError('dibujo', error, { mode: core.gameMode, room: core.assaultRun?.roomIndex });
+          recoverCanvasContext(canvas, ctx);
+        }
       }
     };
 
@@ -17935,12 +17973,13 @@ export default function NexusSerpentDemo() {
   const drawSpaceAtmosphereNebula = (ctx: CanvasRenderingContext2D, camera: Camera) => {
     const core = stateRef.current;
     const size = core.arenaSize;
-    const width = core.gameMode === 'demo' || core.gameMode === 'infinite' ? core.arenaWidth : size;
+    const isPanoramic = core.gameMode === 'demo' || core.gameMode === 'infinite' || core.gameMode === 'nexus_assault';
+    const width = isPanoramic ? core.arenaWidth : size;
     const wind = core.vitalEnergyWind;
 
     // Layer 1: Dark cosmic base quadrant
     ctx.fillStyle = '#030712';
-    ctx.fillRect(0, 0, core.gameMode === 'demo' || core.gameMode === 'infinite' ? core.arenaWidth : size, size);
+    ctx.fillRect(0, 0, width, size);
 
     // Layer 2: Glowing soft gas clouds (Nebulizaciones adaptadas al perfil de rendimiento)
     const detail = PERFORMANCE_PROFILE[performanceProfile].backgroundDetail;
@@ -17990,35 +18029,87 @@ export default function NexusSerpentDemo() {
       const pulseSpeed = core.surgeActive ? 0.005 : 0.002;
       const alphaVal = (core.surgeActive ? 0.10 : 0.05) * (0.5 + 0.5 * Math.sin(performance.now() * pulseSpeed));
       ctx.fillStyle = core.threatLevel === 3 ? `rgba(220, 38, 38, ${alphaVal * 0.35})` : `rgba(124, 77, 255, ${alphaVal})`;
-      ctx.fillRect(0, 0, size, size);
+      ctx.fillRect(0, 0, width, size);
     }
 
-    // Ambient floating starfield dust (Layer 4 Parallax Stars)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-    core.bgParticles.forEach(p => {
-      // Parallax effect using subtle camera offset ratios
-      const shiftX = (p.x - camera.x) * 0.06;
-      const shiftY = (p.y - camera.y) * 0.06;
-      ctx.beginPath();
-      ctx.arc(camera.x + shiftX, camera.y + shiftY, 0.95, 0, Math.PI * 2);
-      ctx.fill();
+    // RV-13: cielo en mosaico. Antes todas las estrellas se comprimían en una nube del
+    // 6 % alrededor de una cámara que no era la que se dibuja.
+    const cam = getViewportCamera();
+    const view = {
+      centerX: cam.centerX, centerY: cam.centerY,
+      width: cam.viewW / cam.zoom, height: cam.viewH / cam.zoom
+    };
+    const lowEffects = core.lowEffectsMode === true;
+    ctx.save();
+    ctx.fillStyle = '#dbeafe';
+    core.bgParticles.forEach((star, idx) => {
+      if (lowEffects && idx % 2 === 1) return;
+      const near = idx % 5 === 0;
+      const r = near ? 1.5 : 0.8 + (idx % 3) * 0.2;
+      ctx.globalAlpha = near ? 0.6 : 0.2 + (idx % 4) * 0.07;
+      for (const pos of tileStar(star, view, near ? 0.32 : 0.14, 1700, 1100)) {
+        ctx.fillRect(pos.x - r, pos.y - r, r * 2, r * 2);
+      }
     });
 
-    // Medium parallax stardust clusters
+    // Polvo energético del guardián, plano medio.
     ctx.fillStyle = GUARDIAN_THEMES[core.activeGuardian].primaryColor;
-    ctx.save();
-    core.middleParticles.forEach((p, idx) => {
-      const shiftX = (p.x - camera.x) * 0.12;
-      const shiftY = (p.y - camera.y) * 0.12;
-      ctx.globalAlpha = 0.22 + Math.sin(wind * 0.5 + idx) * 0.1;
-      ctx.beginPath();
-      ctx.arc(camera.x + shiftX, camera.y + shiftY, 2.2 + Math.sin(wind * 0.4 + idx) * 0.8, 0, Math.PI * 2);
-      ctx.fill();
+    core.middleParticles.forEach((star, idx) => {
+      if (lowEffects && idx % 2 === 1) return;
+      ctx.globalAlpha = 0.16 + Math.sin(wind * 0.5 + idx) * 0.08;
+      const r = 1.6 + Math.sin(wind * 0.4 + idx) * 0.5;
+      for (const pos of tileStar(star, view, 0.55, 2600, 1700)) {
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     });
     ctx.restore();
   };
 
-  // Render Corruption Zones
+  /** RV-13: flechas hacia hostiles que están fuera de la pantalla (forma + tamaño, no solo color). */
+  const drawOffscreenThreats = (ctx: CanvasRenderingContext2D) => {
+    const core = stateRef.current;
+    const hostiles: { x: number; y: number; radius?: number; isBoss?: boolean }[] = [];
+    if (core.gameMode === 'nexus_assault' && core.assaultRun?.run?.status === 'combat') {
+      for (const e of core.assaultRun.enemies) {
+        if (e.health > 0 && e.archetype !== 'rest_beacon') hostiles.push(e);
+      }
+    } else if (core.gameMode === 'infinite' && core.survival) {
+      for (const a of core.survival.antiSerpents ?? []) {
+        if (a.alive) hostiles.push({ x: a.x, y: a.y, radius: a.radius, isBoss: a.isAlpha === true });
+      }
+    }
+    if (hostiles.length === 0) return;
+    const cam = getViewportCamera();
+    const markers = offscreenMarkers(hostiles, {
+      centerX: cam.centerX, centerY: cam.centerY,
+      width: cam.viewW / cam.zoom, height: cam.viewH / cam.zoom
+    }, cam.zoom, cam.viewW, cam.viewH);
+    for (const m of markers) {
+      const near = Math.max(0, Math.min(1, 1 - (m.distance - 500) / 1500));
+      const r = (m.boss ? 15 : 9) + near * 3;
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.angle);
+      ctx.globalAlpha = 0.45 + near * 0.45;
+      ctx.fillStyle = m.boss ? '#fb7185' : '#fda4af';
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+      ctx.lineWidth = 2;
+      for (let k = 0; k < (m.boss ? 2 : 1); k++) {
+        ctx.beginPath();
+        ctx.moveTo(r - k * r, 0);
+        ctx.lineTo(-r * 0.7 - k * r, r * 0.75);
+        ctx.lineTo(-r * 0.25 - k * r, 0);
+        ctx.lineTo(-r * 0.7 - k * r, -r * 0.75);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  };
+
   const drawCorruptionZones = (ctx: CanvasRenderingContext2D) => {
     const core = stateRef.current;
     
@@ -19576,17 +19667,20 @@ export default function NexusSerpentDemo() {
     const headRadius = 36 * canonicalProfile.headScale;
     const auraPulseSize = headRadius * (1.45 + Math.sin(p.wingPhase * 1.8) * 0.08);
 
-    // Front energy projectile guide
-    const emissionW = headRadius * 3.2;
-    const emissionH = headRadius * 1.8;
-    const emissionGrad = ctx.createRadialGradient(headRadius * 0.5, 0, 0, headRadius * 0.5, 0, emissionW);
+    // Resplandor frontal. RV-13: antes era un sector cerrado con una cuerda recta y se
+    // veía un rectángulo gris delante de la cabeza.
+    const emissionW = headRadius * 2.4;
+    ctx.save();
+    ctx.translate(headRadius * 0.9, 0);
+    ctx.scale(1, 0.6);
+    const emissionGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, emissionW);
     emissionGrad.addColorStop(0, theme.auraColor);
-    emissionGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.05)');
-    emissionGrad.addColorStop(1, 'transparent');
+    emissionGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = emissionGrad;
     ctx.beginPath();
-    ctx.ellipse(headRadius * 0.5, 0, emissionW, emissionH, 0, -Math.PI / 2.3, Math.PI / 2.3);
+    ctx.arc(0, 0, emissionW, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
     // Orbital technical rings
     if (canonicalProfile.orbitalRings) {
@@ -20377,6 +20471,60 @@ export default function NexusSerpentDemo() {
                   state={stateRef.current}
                   hudMode={hudMode}
                 />
+          {/* Left-side objectives checklist panel (Demo Mode only) */}
+          {gameMode === 'demo' && (
+            <div className={`relative transition-all duration-300 max-w-xs pointer-events-auto ${
+              isObjectivesMinimized ? '-translate-x-[calc(100%-24px)] opacity-60 hover:opacity-100' : 'translate-x-0'
+            }`}>
+              <div className="bg-[#030712]/92 border border-cyan-500/20 rounded-xl p-4 backdrop-blur-md shadow-2xl relative">
+                
+                {/* Collapse button on the right edge */}
+                <button
+                  onClick={() => setIsObjectivesMinimized(!isObjectivesMinimized)}
+                  className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-950 border border-cyan-500/30 text-cyan-400 hover:text-white flex items-center justify-center cursor-pointer shadow-lg hover:scale-105 duration-150"
+                  title={isObjectivesMinimized ? "Expandir Objetivos" : "Minimizar Objetivos"}
+                >
+                  <span className="font-mono text-[10px] font-bold leading-none">{isObjectivesMinimized ? '▶' : '◀'}</span>
+                </button>
+
+                <div className="flex items-center justify-between gap-3 mb-2.5 pb-1.5 border-b border-white/5">
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+                    <span className="font-display font-medium text-[10.5px] tracking-wider uppercase text-slate-100">
+                      SECTOR VITAL
+                    </span>
+                  </div>
+                  <span className="font-mono text-[9px] bg-cyan-950/50 border border-cyan-500/20 px-1.5 py-0.5 text-cyan-400 rounded">
+                    {objectives.filter(o => o.completed).length}/4 COMPLETO
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {objectives.map((obj) => (
+                    <div key={obj.id} className="flex gap-2 items-start">
+                      <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 transition-all duration-300 font-mono text-[9px] ${
+                        obj.completed
+                          ? 'border-emerald-500 bg-emerald-950/40 text-emerald-400'
+                          : 'border-slate-750 bg-slate-900/40 text-slate-500'
+                      }`}>
+                        {obj.completed ? '✓' : '•'}
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className={`text-[10.5px] font-mono font-bold leading-tight transition-all duration-300 ${
+                          obj.completed ? 'text-slate-400 line-through' : 'text-slate-200'
+                        }`}>
+                          {obj.label}
+                        </span>
+                        <span className="text-[8.5px] font-sans text-slate-400 leading-tight">
+                          {obj.description}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
               </div>
 
               {/* Center Column: Mode & Stage Info, plus objectives or special events */}
@@ -20428,20 +20576,19 @@ export default function NexusSerpentDemo() {
                 {gameMode === 'nexus_assault' && ASSAULT_RESONANCE_PREVIEW_ENABLED && (
                   <div
                     className="w-44 sm:w-48 rounded-lg border border-cyan-400/25 bg-[#03111d]/90 px-2.5 py-2 backdrop-blur-sm shadow-lg"
-                    aria-label="Estado de prueba visual del Cerco de Resonancia"
+                    aria-label="Estado del Cerco de Resonancia"
                   >
                     <div className="flex items-center justify-between gap-1 font-mono text-[8px] font-black tracking-wide text-cyan-300">
                       <span>CERCO DE RESONANCIA</span>
-                      <span className="text-[7px] rounded border border-cyan-400/25 px-1 text-cyan-200">AS-R1B</span>
                     </div>
                     <div className="font-mono text-[8px] mt-1 leading-snug text-slate-300">
                       {assaultResonancePreviewRef.current.active
-                        ? `${assaultResonancePreviewRef.current.active.targetsInside} OBJETIVOS · PREVISUALIZACIÓN`
+                        ? `${assaultResonancePreviewRef.current.active.targetsInside} OBJETIVOS ATRAPADOS`
                         : stateRef.current.player.segments.length < 16
                           ? 'DESARROLLA EL CUERPO PARA FORMAR CERCOS'
                           : 'RODEA ENEMIGOS Y CIERRA UN LAZO'}
                     </div>
-                    <div className="text-[7px] font-mono text-amber-300/90 mt-0.5">DAÑO DE ÁREA · AS-R2</div>
+                    <div className="text-[7px] font-mono text-amber-300/90 mt-0.5">DAÑO DE ÁREA</div>
                   </div>
                 )}
 
@@ -20501,171 +20648,14 @@ export default function NexusSerpentDemo() {
                     <Pause className="w-3 h-3" />
                   </button>
                 </div>
+
+                {/* RV-13: una sola columna. Antes sinergias y radar flotaban encima de estos paneles
+                    y había un segundo botón de pausa oculto debajo. */}
+                <OrbiSynergyPanel stateRef={stateRef} hudMode={hudMode} />
+                <OrbiRadarPanel gameMode={gameMode} hudMode={hudMode} stateRef={stateRef} />
               </div>
 
             </div>
-          </div>
-
-          {/* FLOATING TACTICAL SIDEBARS (Standardized - Módulo 6A) */}
-          {/* Right Floating Sidebar: Synergies, Build details, and Radar Minimap */}
-          <div 
-            className="absolute right-4 top-24 z-25 pointer-events-auto max-w-[280px] sm:max-w-xs flex flex-col gap-3 animate-fade-in"
-            style={{
-              paddingRight: 'calc(env(safe-area-inset-right, 0px))',
-            }}
-          >
-            {/* Standardized Synergy & Module Build Panel */}
-            <OrbiSynergyPanel 
-              stateRef={stateRef}
-              hudMode={hudMode}
-            />
-
-            {/* Standardized Tactical Radar & Scan Minimap */}
-            <OrbiRadarPanel 
-              gameMode={gameMode}
-              hudMode={hudMode}
-              stateRef={stateRef}
-            />
-          </div>
-
-          {/* Left Floating Sidebar or Bottom Center: Toggleable Diagnostics (Tracker) */}
-          {showDebugHUD && (
-            <div 
-              className="absolute left-4 top-24 z-25 pointer-events-auto w-64 bg-[#03010b]/95 border border-cyan-500/35 rounded-xl p-3.5 backdrop-blur-md shadow-[0_0_20px_rgba(6,182,212,0.25)] flex flex-col gap-2.5 animate-fade-in"
-              style={{
-                paddingLeft: 'calc(env(safe-area-inset-left, 0px))',
-              }}
-            >
-              <div className="flex justify-between items-center pb-1.5 border-b border-cyan-500/20">
-                <span className="font-mono text-[9px] font-black uppercase text-cyan-400 tracking-wider flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-                  DIAGNÓSTICOS CORE
-                </span>
-                <button 
-                  onClick={() => setShowDebugHUD(false)}
-                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-[10px]"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {/* General details based on Mode */}
-              {gameMode === 'nexus_assault' && stateRef.current.assaultRun && (
-                <div className="flex flex-col gap-1.5 text-[9.5px] font-mono text-slate-350">
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span>HOSTILES:</span>
-                    <strong className="text-white">{stateRef.current.assaultRun.enemies.length}</strong>
-                  </div>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span>STATUS SALA:</span>
-                    <strong className="text-amber-400 uppercase">{stateRef.current.assaultRun.run?.status || 'combat'}</strong>
-                  </div>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span>TIEMPO SALA:</span>
-                    <strong className="text-white">{(stateRef.current.assaultRun.waveClearTimer || 0).toFixed(1)}s</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>CUERPO CRECIMIENTO:</span>
-                    <strong className="text-emerald-400">+{stateRef.current.assaultRun.assaultBodyGrowth ?? 1}</strong>
-                  </div>
-                </div>
-              )}
-
-              {/* Survival Diagnostics */}
-              {gameMode === 'infinite' && stateRef.current.survival && (
-                <div className="flex flex-col gap-1.5 text-[9.5px] font-mono text-slate-350">
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span>SERPIENTES EN ARENA:</span>
-                    <strong className="text-purple-400 font-bold">
-                      {(stateRef.current.survival.antiSerpents || []).filter(s => s.alive).length} / {stateRef.current.survival.maxAntiSerpents}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between border-b border-white/5 pb-1">
-                    <span>HAZARDS ACTIVOS:</span>
-                    <strong className="text-white">{(stateRef.current.survival.hazards || []).length} / 5</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>ESTADO DEBUFF:</span>
-                    <strong className={`uppercase ${stateRef.current.survival.debuffType ? 'text-red-400 animate-pulse' : 'text-slate-500'}`}>
-                      {stateRef.current.survival.debuffType || 'NINGUNO'}
-                    </strong>
-                  </div>
-
-                  {/* List active threats */}
-                  {(stateRef.current.survival.antiSerpents || []).filter(s => s.alive).length > 0 && (
-                    <div className="flex flex-col gap-1 mt-1.5 pt-1.5 border-t border-white/5">
-                      <span className="text-[8px] text-slate-500 uppercase font-bold">LISTA DE AMENAZAS:</span>
-                      <div className="max-h-[80px] overflow-y-auto flex flex-col gap-1 pr-0.5">
-                        {(stateRef.current.survival.antiSerpents || []).filter(s => s.alive).map((serp) => {
-                          const hpPerc = Math.round((serp.hp / serp.maxHp) * 100);
-                          return (
-                            <div key={serp.id} className="p-1 bg-[#12071a]/40 border border-purple-500/10 rounded flex flex-col gap-0.5 text-[8px]">
-                              <div className="flex justify-between items-center font-mono">
-                                <span className="font-bold text-purple-300">
-                                  {ORBI_ANTI_ENERGY_REGISTRY[serp.antiEnergy]?.label || 'ANTI-ENEMIGO'}
-                                </span>
-                                <span className="text-slate-400">{hpPerc}% HP</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* General Active Orbs Tracker */}
-              <div className="flex flex-col gap-1 mt-1.5 pt-1.5 border-t border-white/5 text-[9.5px] font-mono text-slate-350">
-                <div className="flex justify-between">
-                  <span>ORBES ACTIVOS:</span>
-                  <strong className="text-white">{stateRef.current.orbs?.length || 0}</strong>
-                </div>
-                {stateRef.current.orbs && stateRef.current.orbs.length > 0 && (
-                  <div className="max-h-[100px] overflow-y-auto flex flex-col gap-1 pr-0.5 mt-1">
-                    {stateRef.current.orbs.slice(0, 5).map((orb: any, idx: number) => {
-                      const percent = Math.min(100, ((orb.lifetime || 0) / 5.5) * 100);
-                      return (
-                        <div key={orb.id || idx} className="p-1 bg-slate-950/70 border border-white/5 rounded flex flex-col gap-0.5 text-[8px]">
-                          <div className="flex justify-between items-center">
-                            <span className="text-cyan-400 font-bold">ORB #{idx + 1}</span>
-                            <span className="text-[7.5px] text-slate-500 uppercase">
-                              {orb.magnetized ? 'MAGNETIZADO' : 'ESTÁTICO'}
-                            </span>
-                          </div>
-                          <div className="w-full h-1 bg-slate-900 rounded overflow-hidden mt-0.5">
-                            <div 
-                              className={`h-full ${percent > 80 ? 'bg-amber-500' : 'bg-cyan-500'}`}
-                              style={{ width: `${percent}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {stateRef.current.orbs.length > 5 && (
-                      <span className="text-[7.5px] text-center text-slate-500 italic mt-0.5">
-                        + {stateRef.current.orbs.length - 5} orbes adicionales...
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Pause Button / Controls wrapper (Standardized HUD overlay) */}
-          <div className="absolute top-4 right-4 z-25 pointer-events-auto flex items-center gap-2"
-               style={{
-                 paddingTop: 'calc(env(safe-area-inset-top, 0px))',
-                 paddingRight: 'calc(env(safe-area-inset-right, 0px))',
-               }}>
-            <button
-              onClick={() => setGameState('PAUSED')}
-              className="p-3 bg-[#030712]/85 border border-cyan-500/15 rounded-xl text-slate-300 hover:text-white hover:bg-slate-900 duration-150 cursor-pointer shadow-xl backdrop-blur-md"
-              title="Pausar Juego"
-            >
-              <Pause className="w-4 h-4" />
-            </button>
           </div>
 
           {/* ACTIVE CASTING SHIELD BUTTON (Dynamic layout based on Touch vs Desktop - REBOOT 0.9) */}
@@ -20769,61 +20759,6 @@ export default function NexusSerpentDemo() {
                   </>
                 )}
               </p>
-            </div>
-          )}
-
-          {/* Left-side objectives checklist panel (Demo Mode only) */}
-          {gameMode === 'demo' && (
-            <div className={`absolute top-44 left-4 z-30 transition-all duration-300 max-w-xs sm:max-w-sm pointer-events-auto ${
-              isObjectivesMinimized ? '-translate-x-[calc(100%-24px)] opacity-60 hover:opacity-100' : 'translate-x-0'
-            }`}>
-              <div className="bg-[#030712]/92 border border-cyan-500/20 rounded-xl p-4 backdrop-blur-md shadow-2xl relative">
-                
-                {/* Collapse button on the right edge */}
-                <button
-                  onClick={() => setIsObjectivesMinimized(!isObjectivesMinimized)}
-                  className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-950 border border-cyan-500/30 text-cyan-400 hover:text-white flex items-center justify-center cursor-pointer shadow-lg hover:scale-105 duration-150"
-                  title={isObjectivesMinimized ? "Expandir Objetivos" : "Minimizar Objetivos"}
-                >
-                  <span className="font-mono text-[10px] font-bold leading-none">{isObjectivesMinimized ? '▶' : '◀'}</span>
-                </button>
-
-                <div className="flex items-center justify-between gap-3 mb-2.5 pb-1.5 border-b border-white/5">
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-                    <span className="font-display font-medium text-[10.5px] tracking-wider uppercase text-slate-100">
-                      SECTOR VITAL
-                    </span>
-                  </div>
-                  <span className="font-mono text-[9px] bg-cyan-950/50 border border-cyan-500/20 px-1.5 py-0.5 text-cyan-400 rounded">
-                    {objectives.filter(o => o.completed).length}/4 COMPLETO
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  {objectives.map((obj) => (
-                    <div key={obj.id} className="flex gap-2 items-start">
-                      <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 transition-all duration-300 font-mono text-[9px] ${
-                        obj.completed
-                          ? 'border-emerald-500 bg-emerald-950/40 text-emerald-400'
-                          : 'border-slate-750 bg-slate-900/40 text-slate-500'
-                      }`}>
-                        {obj.completed ? '✓' : '•'}
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <span className={`text-[10.5px] font-mono font-bold leading-tight transition-all duration-300 ${
-                          obj.completed ? 'text-slate-400 line-through' : 'text-slate-200'
-                        }`}>
-                          {obj.label}
-                        </span>
-                        <span className="text-[8.5px] font-sans text-slate-400 leading-tight">
-                          {obj.description}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
 

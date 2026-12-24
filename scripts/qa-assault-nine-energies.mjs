@@ -21,11 +21,12 @@ check(types.includes('gaiaSeals?: OrbiEnergyId[]'), 'Run must declare GAIA seals
 check(component.includes('reviveShieldSec'), 'Revival shield baseline must be retained');
 check(component.includes('core.assaultRun.enemiesKilled % 5 === 0'), 'Earned Filamento growth baseline must be retained');
 const art = readFileSync(new URL('../src/components/GuardianShowcaseArt.tsx', import.meta.url), 'utf8');
+const materials = readFileSync(new URL('../src/gameplay/render/serpent/materials.ts', import.meta.url), 'utf8');
 const guardianIds = energies.map(energy => energy.toUpperCase());
 for (const guardian of guardianIds) {
   check(types.includes(`'${guardian}'`), `Guardian ${guardian} is missing from GuardianId`);
   check(component.includes(`  ${guardian}: {`), `Missing guardian theme for ${guardian}`);
-  check(art.includes(`  ${guardian}: {`), `Missing guardian artwork for ${guardian}`);
+  check(materials.includes(`  ${guardian.toLowerCase()}: e('${guardian.toLowerCase()}'`), `Missing guardian artwork for ${guardian}`);
   check(art.includes(`  ${guardian}: '`), `Missing guardian sigil for ${guardian}`);
 }
 for (const guardian of ['KINETRIX', 'H2NOVA', 'QUANTUM']) {

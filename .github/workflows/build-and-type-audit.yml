@@ -55,6 +55,8 @@ jobs:
         run: bun run qa:assault-rv12
       - name: Validate RV-13 room transition, frame guard and view space
         run: bun run qa:assault-rv13
+      - name: Validate RV-14 serpents and unified evolution
+        run: bun run qa:rv14
       - name: Build web application
         run: bun run build
       - name: Upload build artifact

@@ -9,7 +9,7 @@ const checks=[
  ['transition diagnostic gap',src.includes("console.info('[ASSAULT CAMERA TRANSITION]'")&&src.includes('firstSegmentGap:')],
  ['continuity before rendering',src.includes("ensureAssaultVisualContinuity('before camera')")],
  ['serpent boss identity first 25',src.includes('shouldUseSerpentBossSilhouette(core.assaultRun?.roomIndex ?? 0)')],
- ['eight physical cores and nine-seal rules retained',src.includes('isGaiaSupremeUnlocked(core.assaultRun)')]
+ ['eight physical cores and nine-seal rules retained',src.includes('GAIA_EVOLUTION_LOCK.requiredEnergies')&&src.includes('evolution.isGaia')]
 ];
 for(const [name,ok] of checks){assert.ok(ok,'RV12 integration: '+name);console.log('RV12 '+name+' OK');}
 console.log(checks.length+' RV12 integration checks passed');

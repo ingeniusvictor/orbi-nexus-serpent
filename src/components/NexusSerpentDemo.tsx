@@ -32,21 +32,27 @@ import {
   Lock,
   Skull
 } from 'lucide-react';
-import { GuardianShowcaseArt, GUARDIAN_SIGILS } from './GuardianShowcaseArt';
+import { EnergyCoreIcon, GuardianSerpentCanvas, MenuSerpents } from './SerpentCanvas';
+import { GUARDIAN_SIGILS } from './GuardianShowcaseArt';
 import { selectNearestAssaultTarget } from '../gameplay/assault/targeting';
 import { calculateResonanceHits } from '../gameplay/assault/resonanceCombat';
 import { rollAssaultRarity } from '../gameplay/assault/rarity';
 import { unlockGaiaByBoss, activateGaiaInNextRoom, tickGaiaAwakening, applyGaiaDamageBonus } from '../gameplay/assault/gaiaAwakening';
 import { selectAssaultEncounterType } from '../gameplay/assault/encounterDirector';
 import { resolveAssaultModuleAnchor, createInitialAssaultSegments } from '../gameplay/assault/moduleAnchors';
-import { isGaiaSupremeUnlocked, drawGaiaSupremeForm } from '../gameplay/assault/gaiaSupremeVisual';
+import { isGaiaSupremeUnlocked } from '../gameplay/assault/gaiaSupremeVisual';
 import { selectAssaultFormation } from '../gameplay/assault/tacticalFormations';
 import { ARTILLERY_LOCK_FRAMES, getArtilleryTelegraph, normalizedAim } from '../gameplay/assault/artilleryTelegraph';
 import { nextCharge, flankVelocity, splitAllowance } from '../gameplay/assault/blackoutIntelligence';
 import { createFrameErrorReporter, recoverCanvasContext } from '../gameplay/render/frameGuard';
+import { evolutionOf, resolveEvolution, stageCode, type EvolutionMode } from '../gameplay/evolution';
+import { drawNebula, drawNexusFloor, warmScene } from '../gameplay/render/backdrop';
+import { serpentAnatomy, TrailChain } from '../gameplay/render/serpent/anatomy';
+import { drawSerpent, headFor, partsFor, type SerpentCore } from '../gameplay/render/serpent/drawSerpent';
+import { blackoutMaterial, css as rgbCss, energyMaterial, ENERGY_ORDER, GAIA_MATERIAL, type SerpentMaterial } from '../gameplay/render/serpent/materials';
+import type { HeadVariant } from '../gameplay/render/serpent/bake';
 import { offscreenMarkers, shakeOffset, tileStar } from '../gameplay/render/viewSpace';
 import { validateAssaultVisual, repairAssaultEnemyPositions, resolveAssaultCamera, shouldUseSerpentBossSilhouette } from '../gameplay/assault/visualContinuity';
-import { drawSerpentBossForm } from '../gameplay/assault/serpentBossVisual';
 import { eligibleAdvancedMutations, calculateAdvancedMutationImpact } from '../gameplay/assault/advancedMutations';
 import { FUSION_RECIPES, eligibleFusionRecipes, fusionImpactMultiplier } from '../gameplay/assault/fusionRecipes';
 import { ORBI_PRISMAS, ORBI_ASSAULT_RECONNECTION_OFFER, formatOrbiPrismas } from '../economy/orbiEconomy';
@@ -272,11 +278,11 @@ const ORBI_ENERGY_REGISTRY: Record<OrbiEnergyId, {
     name: "Orbi Foton",
     label: "FOTON",
     description: "Energía solar, luz y radiación vital.",
-    bodyCore: "#22c55e",
-    bodyGlow: "#15803d",
-    bodyTrail: "rgba(34, 197, 94, 0.85)",
-    accent: "#86efac",
-    projectile: "#86efac",
+    bodyCore: "#ffb833",
+    bodyGlow: "#b45309",
+    bodyTrail: "rgba(255, 184, 51, 0.85)",
+    accent: "#ffe29a",
+    projectile: "#ffd672",
     role: "Daño solar balanceado",
     playableNow: true,
   },
@@ -421,9 +427,9 @@ export const ORBI_ATTACK_SIGNATURES: Record<string, AttackSignature> = {
     attackType: "solar_lance",
     shape: "beam",
     description: "Rayo o lanza solar de luz concentrada",
-    primaryColor: "#22c55e",
-    secondaryColor: "#86efac",
-    glowColor: "#15803d",
+    primaryColor: "#ffb833",
+    secondaryColor: "#ffe29a",
+    glowColor: "#b45309",
     trailStyle: "linear_solar",
     impactStyle: "solar_flash",
   },
@@ -1128,14 +1134,14 @@ const GUARDIAN_THEMES: Record<GuardianId, GuardianTheme> = {
     name: 'Orbi Foton',
     element: 'Energía Solar',
     description: 'Guardián solar nacido de la primera chispa de la Red Vital. Absorbe energía con velocidad y libera pulsos de luz pura.',
-    primaryColor: '#22c55e', // Green Solar / Neon
-    secondaryColor: '#16a34a', // Darker Green
-    textColor: 'text-green-400',
-    auraColor: 'rgba(34, 197, 94, 0.45)',
-    particleColor: '#22c55e',
-    trailColor: 'rgba(34, 197, 94, 0.22)',
+    primaryColor: '#ffb833', // Dorado solar (arte de referencia)
+    secondaryColor: '#e07a0a',
+    textColor: 'text-amber-300',
+    auraColor: 'rgba(255, 184, 51, 0.45)',
+    particleColor: '#ffb833',
+    trailColor: 'rgba(255, 184, 51, 0.22)',
     eyeColor: '#ffffff',
-    blackoutContrastColor: '#22c55e',
+    blackoutContrastColor: '#ffb833',
     evolutionNames: {
       SPARK: 'Spark Solar',
       SOLAR_STREAM: 'Solar Stream',
@@ -1143,7 +1149,7 @@ const GUARDIAN_THEMES: Record<GuardianId, GuardianTheme> = {
       TITAN_SERPENT: 'Titan Flow'
     },
     abilityName: 'Pulso Solar',
-    abilityDescription: 'Genera una onda radial verde solar que destruye u otorga puntos por disipar orbes Blackout en su radio de acción.',
+    abilityDescription: 'Genera una onda radial de luz solar que destruye u otorga puntos por disipar orbes Blackout en su radio de acción.',
     passiveName: 'Absorción Fotónica',
     passiveDescription: '+15% de bono de energía al recolectar orbes positivos.',
     speedModifier: 1.00,
@@ -1651,6 +1657,24 @@ class WebSynthEngine {
 
 const synthEngineInstance = new WebSynthEngine();
 
+/** RV-14: silueta de cada Blackout. Proporciones respecto a su radio de golpe. */
+type BlackoutForm = {
+  head: HeadVariant; width: number; headLength: number; joints: number; gap: number;
+  wave: number; fins: number; glow?: number; strands?: number; twin?: boolean;
+};
+const BLACKOUT_FORMS: Record<string, BlackoutForm> = {
+  baby_serpent: { head: 'blackout', width: 0.70, headLength: 4.7, joints: 8, gap: 0.85, wave: 0.55, fins: 0.4 },
+  crawler_serpent: { head: 'blackout', width: 0.62, headLength: 4.6, joints: 11, gap: 0.85, wave: 0.8, fins: 1.1 },
+  armored_serpent: { head: 'armored', width: 0.84, headLength: 4.8, joints: 8, gap: 0.9, wave: 0.3, fins: 0.75 },
+  twin_head_serpent: { head: 'blackout', width: 0.74, headLength: 4.6, joints: 9, gap: 0.9, wave: 0.45, fins: 0.6, twin: true },
+  splitter_serpent: { head: 'blackout', width: 0.78, headLength: 4.6, joints: 9, gap: 0.9, wave: 0.5, fins: 0.7 },
+  spitter_serpent: { head: 'spitter', width: 0.74, headLength: 5, joints: 8, gap: 0.9, wave: 0.4, fins: 0.55 },
+  void_serpentling: { head: 'blackout', width: 0.66, headLength: 5, joints: 11, gap: 0.9, wave: 0.7, fins: 0.8, strands: 1 }
+};
+const BOSS_FORM: BlackoutForm = { head: 'boss', width: 0.62, headLength: 5.2, joints: 17, gap: 0.62, wave: 0.65, fins: 1, glow: 1 };
+const BOSS_FORM_ENRAGED: BlackoutForm = { ...BOSS_FORM, width: 0.68, wave: 0.9, glow: 1.6, strands: 2 };
+const ANTI_FORM: BlackoutForm = { head: 'blackout', width: 0.72, headLength: 5, joints: 2, gap: 1, wave: 0, fins: 0.85 };
+
 // RV-13: errores de fotograma registrados una vez por ventana, nunca silenciosos.
 const reportFrameError = createFrameErrorReporter(
   (...args) => console.error(...args), () => Date.now());
@@ -1976,6 +2000,7 @@ interface OrbiHeroInfoPanelProps {
   selectedGuardian: GuardianId;
   themeSpecs: GuardianTheme;
   stats: GameStats;
+  state: any;
   hudMode: 'full' | 'compact';
 }
 
@@ -1983,16 +2008,13 @@ const OrbiHeroInfoPanel: React.FC<OrbiHeroInfoPanelProps> = ({
   gameMode,
   themeSpecs,
   stats,
+  state,
   hudMode
 }) => {
   if (hudMode === 'compact') return null;
 
   const isVitalFlow = gameMode === 'vital_flow';
-  const evolutionLabel = (ENABLE_GLOBAL_SERPENT_EVOLUTION_SCALE_FIX && stats.visualLabel)
-    ? stats.visualLabel
-    : (isVitalFlow 
-        ? `FASE E${Math.max(1, Math.floor(stats.length))}`
-        : themeSpecs.evolutionNames[stats.evolution]);
+  const evolutionLabel = evolutionOf(state).label;
 
   let accentBorder = 'border-cyan-500/20';
   let elementLabelColor = 'text-cyan-400';
@@ -2170,15 +2192,8 @@ const OrbiModeStagePanel: React.FC<OrbiModeStagePanelProps> = ({ gameMode, state
     accentBorder = 'border-amber-500/20';
   } else if (gameMode === 'vital_flow') {
     modeTitle = 'VITAL FLOW';
-    if (state && state.vitalFlow) {
-      const stage = getVitalFlowEvolutionStage(state.vitalFlow.pickupsCollected);
-      stageLabel = getVitalFlowEvolutionLabel(stage, state.vitalFlow.pickupsCollected);
-      const coreCount = getVitalFlowVisibleInternalCoreCount(stage, state.vitalFlow.pickupsCollected);
-      statusLabel = `● ${coreCount} NÚCLEOS`;
-    } else {
-      stageLabel = 'PROTO DE FLUJO CLÁSICO';
-      statusLabel = '● ESTABLE';
-    }
+    stageLabel = 'SERPIENTE CLÁSICA';
+    statusLabel = `● ${state ? serpentAnatomy(evolutionOf(state).stage).cores : 1} NÚCLEOS`;
     statusColor = 'text-emerald-400 font-bold';
     accentBorder = 'border-emerald-500/20';
   }
@@ -2190,14 +2205,7 @@ const OrbiModeStagePanel: React.FC<OrbiModeStagePanelProps> = ({ gameMode, state
     const p = state.player;
     
     // Calculate current evolutionEnergy dynamically
-    let currentEvolutionEnergy = p.evolutionEnergy || 0;
-    if (gameMode === 'infinite') {
-      currentEvolutionEnergy = (p.pickupEvolutionEnergy || 0) + Math.floor((state.timeElapsed || 0) / 15);
-    } else if (gameMode === 'vital_flow') {
-      currentEvolutionEnergy = state.vitalFlow ? state.vitalFlow.pickupsCollected : 0;
-    } else {
-      currentEvolutionEnergy = p.pickupEvolutionEnergy || 0;
-    }
+    const currentEvolutionEnergy = evolutionOf(state).value;
 
     let modeKey: "red_vital" | "survival_nexus" | "vital_flow" | "nexus_assault" = "red_vital";
     if (gameMode === 'vital_flow') modeKey = "vital_flow";
@@ -2212,14 +2220,14 @@ const OrbiModeStagePanel: React.FC<OrbiModeStagePanelProps> = ({ gameMode, state
     });
 
     const isMax = progress.isMaxStage;
-    const labelTitle = gameMode === 'vital_flow' ? 'Esencias' : (gameMode === 'infinite' ? 'Progreso' : 'Energía');
-    const nextLabel = progress.isMaxStage ? "" : `E${progress.stage + 1}`;
+    const labelTitle = gameMode === 'vital_flow' ? 'Esencias' : gameMode === 'infinite' ? 'Progreso' : gameMode === 'nexus_assault' ? 'Energías' : 'Energía';
+    const nextLabel = progress.isMaxStage ? "" : stageCode(progress.stage + 1);
 
     // Full mode representation
     evolutionSection = (
       <div className="flex flex-col gap-1 border-t border-white/5 pt-2 mt-2 font-mono text-[9px] w-full">
         <div className="flex justify-between font-bold text-slate-300">
-          <span>FASE E{progress.stage} — {progress.label.replace("E" + progress.stage + " — ", "")}</span>
+          <span>{progress.label}</span>
         </div>
         <div className="flex justify-between items-center text-slate-400 mt-0.5">
           <span>{labelTitle}: <strong className="text-white">{currentEvolutionEnergy}</strong> / {progress.isMaxStage ? 'MAX' : progress.nextRequired}</span>
@@ -2242,7 +2250,7 @@ const OrbiModeStagePanel: React.FC<OrbiModeStagePanelProps> = ({ gameMode, state
       <>
         <span className="text-slate-550">|</span>
         <span className="text-emerald-400 font-black px-1 rounded bg-emerald-950/40 border border-emerald-500/15">
-          E{progress.stage} · {currentEvolutionEnergy}/{progress.isMaxStage ? '★' : progress.nextRequired}
+          {stageCode(progress.stage)} · {currentEvolutionEnergy}/{progress.isMaxStage ? '★' : progress.nextRequired}
         </span>
       </>
     );
@@ -3263,69 +3271,10 @@ function getEvolutionProgressForMode(params: {
   pickupsCollected?: number;
   elapsedTime?: number;
 }): EvolutionProgressResult {
-  const { mode, evolutionEnergy } = params;
-  
-  if (mode === 'red_vital') {
-    const evo = getRedVitalLockedEvolutionState(evolutionEnergy);
-    return {
-      stage: evo.stage,
-      progressToNext: evo.progressToNext * 100,
-      nextRequired: evo.nextRequired,
-      isMaxStage: evo.isMaxStage,
-      label: evo.label
-    };
-  }
-  
-  let thresholds = RED_VITAL_EVOLUTION_THRESHOLDS;
-  if (mode === 'survival_nexus') {
-    thresholds = SURVIVAL_NEXUS_EVOLUTION_THRESHOLDS;
-  } else if (mode === 'vital_flow') {
-    thresholds = VITAL_FLOW_EVOLUTION_THRESHOLDS;
-  } else if (mode === 'nexus_assault') {
-    thresholds = [
-      { stage: 1, required: 0, label: "E1 — Baby Core" },
-      { stage: 2, required: 15, label: "E2 — Proto Orb" },
-      { stage: 3, required: 30, label: "E3 — Proto Serpent" },
-      { stage: 4, required: 50, label: "E4 — Young Foton" },
-      { stage: 5, required: 70, label: "E5 — Ascendant Foton" },
-      { stage: 6, required: 95, label: "E6 — Guardian Foton" },
-      { stage: 7, required: 125, label: "E7 — Elite Foton" },
-      { stage: 8, required: 160, label: "E8 — Orbi Nexus Serpent" }
-    ];
-  }
-
-  // Find active stage
-  let activeStageIdx = 0;
-  for (let i = 0; i < thresholds.length; i++) {
-    if (evolutionEnergy >= thresholds[i].required) {
-      activeStageIdx = i;
-    }
-  }
-
-  const activeStage = thresholds[activeStageIdx];
-  const isMaxStage = activeStageIdx === thresholds.length - 1;
-
-  if (isMaxStage) {
-    return {
-      stage: activeStage.stage,
-      progressToNext: 100,
-      nextRequired: activeStage.required,
-      isMaxStage: true,
-      label: activeStage.label
-    };
-  }
-
-  const nextStage = thresholds[activeStageIdx + 1];
-  const currentRange = nextStage.required - activeStage.required;
-  const currentProgress = evolutionEnergy - activeStage.required;
-  const pct = currentRange > 0 ? Math.min(100, Math.max(0, (currentProgress / currentRange) * 100)) : 100;
-
+  const evo = resolveEvolution(params.mode, params.evolutionEnergy);
   return {
-    stage: activeStage.stage,
-    progressToNext: pct,
-    nextRequired: nextStage.required,
-    isMaxStage: false,
-    label: activeStage.label
+    stage: evo.stage, progressToNext: evo.progress * 100, nextRequired: evo.nextRequired,
+    isMaxStage: evo.isMax, label: evo.label
   };
 }
 
@@ -3883,93 +3832,12 @@ function getOrbiSerpentEvolutionVisualProfile(params: {
   lengthScore?: number;
   heroId?: string;
 }): OrbiSerpentVisualProfile {
-  let stage = params.stage;
   const mode = params.mode;
-  const val = params.pickupsOrEnergy;
-
-  if (mode === 'red_vital') {
-    const evo = getRedVitalLockedEvolutionState(val);
-    const s = evo.stage;
-    const stageProfile = getOrbiSerpentCanonicalStageProfile(s);
-    return {
-      stage: s,
-      label: evo.label,
-      headScale: stageProfile.headScale,
-      bodyLengthScale: stageProfile.lengthScale,
-      thicknessMultiplier: stageProfile.widthScale,
-      visibleInternalCoreCount: evo.coreCount,
-      tailOrbScale: stageProfile.tailScale,
-      glowMultiplier: s === 1 ? 0.55 : s === 2 ? 0.65 : s === 3 ? 0.78 : s === 4 ? 0.90 : s === 5 ? 1.05 : s === 6 ? 1.18 : s === 7 ? 1.35 : 1.52,
-      trailMultiplier: s === 1 ? 0.45 : s === 2 ? 0.55 : s === 3 ? 0.68 : s === 4 ? 0.82 : s === 5 ? 1.00 : s === 6 ? 1.14 : s === 7 ? 1.28 : 1.45,
-      orbitRingIntensity: s === 1 ? 0 : s === 2 ? 0.05 : s === 3 ? 0.12 : s === 4 ? 0.20 : s === 5 ? 0.32 : s === 6 ? 0.48 : s === 7 ? 0.65 : 0.88,
-      energyFinIntensity: s <= 3 ? 0 : s === 4 ? 0.08 : s === 5 ? 0.16 : s === 6 ? 0.26 : s === 7 ? 0.42 : 0.62,
-      particleIntensity: s === 1 ? 0.45 : s === 2 ? 0.58 : s === 3 ? 0.72 : s === 4 ? 0.88 : s === 5 ? 1.05 : s === 6 ? 1.18 : s === 7 ? 1.34 : 1.50,
-      preservePremiumHeadDetails: true
-    };
-  }
-
-  if (stage === undefined) {
-    if (ENABLE_EVOLUTION_PACING_REBALANCE) {
-      let thresholds = RED_VITAL_EVOLUTION_THRESHOLDS;
-      if (mode === "survival_nexus") thresholds = SURVIVAL_NEXUS_EVOLUTION_THRESHOLDS;
-      else if (mode === "vital_flow") thresholds = VITAL_FLOW_EVOLUTION_THRESHOLDS;
-      else if (mode === "nexus_assault") {
-        thresholds = [
-          { stage: 1, required: 0, label: "E1" },
-          { stage: 2, required: 15, label: "E2" },
-          { stage: 3, required: 30, label: "E3" },
-          { stage: 4, required: 50, label: "E4" },
-          { stage: 5, required: 70, label: "E5" },
-          { stage: 6, required: 95, label: "E6" },
-          { stage: 7, required: 125, label: "E7" },
-          { stage: 8, required: 160, label: "E8" }
-        ];
-      }
-      
-      stage = 1;
-      for (let i = 0; i < thresholds.length; i++) {
-        if (val >= thresholds[i].required) {
-          stage = thresholds[i].stage;
-        }
-      }
-    } else {
-      if (mode === "vital_flow") {
-        if (val >= 128) stage = 8;
-        else if (val >= 98) stage = 7;
-        else if (val >= 72) stage = 6;
-        else if (val >= 50) stage = 5;
-        else if (val >= 32) stage = 4;
-        else if (val >= 18) stage = 3;
-        else if (val >= 8) stage = 2;
-        else stage = 1;
-      } else if (mode === "survival_nexus") {
-        if (val >= 390) stage = 8;
-        else if (val >= 290) stage = 7;
-        else if (val >= 210) stage = 6;
-        else if (val >= 145) stage = 5;
-        else if (val >= 95) stage = 4;
-        else if (val >= 55) stage = 3;
-        else if (val >= 25) stage = 2;
-        else stage = 1;
-      } else if (mode === "nexus_assault") {
-        if (val >= 160) stage = 8;
-        else if (val >= 125) stage = 7;
-        else if (val >= 95) stage = 6;
-        else if (val >= 70) stage = 5;
-        else if (val >= 50) stage = 4;
-        else if (val >= 30) stage = 3;
-        else if (val >= 15) stage = 2;
-        else stage = 1;
-      } else {
-        stage = 1;
-      }
-    }
-  }
-
-  stage = Math.max(1, Math.min(8, stage));
-
-  const extraCount = getPostE8InternalCoreOverflow(val, mode);
-  const label = getOrbiSerpentEvolutionLabel(stage, extraCount);
+  // RV-14: una sola tabla (gameplay/evolution.ts). Antes convivían cuatro y el HUD mostraba dos etapas a la vez.
+  const evo = resolveEvolution(mode, params.pickupsOrEnergy);
+  const stage = params.stage ?? evo.stage;
+  const label = params.stage === undefined ? evo.label : `${stageCode(stage)}`;
+  const extraCount = 0;
 
   let profile: OrbiSerpentVisualProfile;
   if (ENABLE_CANONICAL_SERPENT_EVOLUTION_MODEL) {
@@ -4159,13 +4027,13 @@ function lerp(start: number, end: number, amt: number): number {
 }
 
 const ORBI_FOTON_VISUAL_PALETTE = {
-  core: "#39ff14",
-  coreHot: "#a3ff84",
-  glow: "#16a34a",
-  trail: "#39ff14",
-  aura: "rgba(57, 255, 20, 0.34)",
-  softAura: "rgba(22, 163, 74, 0.18)",
-  whiteHot: "rgba(230, 255, 230, 0.95)"
+  core: "#ffb833",
+  coreHot: "#fff3c4",
+  glow: "#e07a0a",
+  trail: "#ffb833",
+  aura: "rgba(255, 184, 51, 0.34)",
+  softAura: "rgba(224, 122, 10, 0.18)",
+  whiteHot: "rgba(255, 248, 225, 0.95)"
 };
 
 function getVitalFlowEvolutionStage(pickupsCollected: number): number {
@@ -4401,6 +4269,7 @@ export default function NexusSerpentDemo() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // AS-R1B: isolated zero-damage Assault preview (not part of combat state).
+  const blackoutChainsRef = useRef(new Map<string, { chain: TrailChain; health: number; hit: number }>());
   const assaultResonancePreviewRef = useRef(createAssaultResonancePreviewState());
 
   // REBOOT 0.9 — Performance/FPS Tracking Ref (Part 12)
@@ -5309,8 +5178,9 @@ export default function NexusSerpentDemo() {
 
       setIsTouchDevice(isTouch);
       setDimensions({ width: w, height: h });
-      if (deviceProfile === 'mobile') {
+      if (deviceProfile === 'mobile' || h < 560) {
         setIsObjectivesMinimized(true);
+        setHudMode('compact');
       }
 
       // If we are in Vital Flow, protect from resize collisions by activating grace timer
@@ -5531,8 +5401,11 @@ export default function NexusSerpentDemo() {
     core.player.ticksSinceLastDamage = 0;
     
     // Initialize starting visual profile (E1 - Baby Core)
-    const initMode = gameMode === 'infinite' ? 'survival_nexus' : (gameMode === 'vital_flow' ? 'vital_flow' : 'red_vital');
-    const initEnergy = (initMode === 'red_vital' || gameMode === 'infinite') ? 0 : 40;
+    const initMode: EvolutionMode = gameMode === 'infinite' ? 'survival_nexus' : gameMode === 'vital_flow' ? 'vital_flow' : gameMode === 'nexus_assault' ? 'nexus_assault' : 'red_vital';
+    const initEnergy = gameMode === 'nexus_assault' ? 1 : 0;
+    (core.player as any).bodyScale = undefined;
+    (core.player as any).evolveFlash = 0;
+    (core.player as any).drawnStage = undefined;
     
     // Reset Red Vital single source of truth and anti-jump helpers
     core.redVitalEvolutionEnergy = 0;
@@ -9018,8 +8891,6 @@ export default function NexusSerpentDemo() {
         vf.evolutionFlashTimer = 1.2;
         const label = getVitalFlowEvolutionLabel(stage);
         vf.lastEvolutionLabel = label;
-        showTemporaryMessage(`EVOLUCIÓN DETECTADA: ${label.toUpperCase()}`);
-        triggerAudioSign('Evolución Vital', 'evolve');
       }
     }
 
@@ -9432,13 +9303,9 @@ export default function NexusSerpentDemo() {
     if (!registry) return;
 
     const baseColor = registry.color;
-    const darkGlow = registry.glow;
     const radius = serpent.radius ?? 18;
 
     ctx.save();
-
-    ctx.shadowBlur = 24;
-    ctx.shadowColor = baseColor;
 
     // SECTION 10 & SECTION 11 — VISUAL TELEGRAPHS
     // Anti-Foton: Fine laser sniper telegraph
@@ -9478,192 +9345,21 @@ export default function NexusSerpentDemo() {
       ctx.restore();
     }
 
-    // SECTION 10 — SEGMENT VISUALS
-    if (serpent.segments && serpent.segments.length > 0) {
-      // Draw thermal wave aura for Anti-Termo underneath everything
-      if (serpent.antiEnergy === 'anti_termo') {
-        ctx.save();
-        ctx.shadowBlur = 35;
-        ctx.shadowColor = '#f97316';
-        ctx.strokeStyle = 'rgba(249, 115, 22, 0.08)';
-        ctx.lineWidth = 8;
-        
-        ctx.beginPath();
-        serpent.segments.forEach((seg, idx) => {
-          if (idx === 0) ctx.moveTo(seg.x, seg.y);
-          else ctx.lineTo(seg.x, seg.y);
-        });
-        ctx.stroke();
-        ctx.restore();
-      }
+    // RV-14: mismo motor de criaturas que Assault, con la energía invertida como grieta.
+    ctx.shadowBlur = 0;
+    const k = serpent.isAlpha ? 1.35 : 1;
+    const W = radius * ANTI_FORM.width * k;
+    drawSerpent(ctx, {
+      points: [{ x: serpent.x, y: serpent.y }, ...serpent.segments.slice(1)], angle: serpent.angle ?? 0,
+      material: blackoutMaterial(baseColor, serpent.isAlpha ? '#ffd23d' : '#ff2d3d'),
+      head: serpent.isAlpha ? 'boss' : ANTI_FORM.head, halfWidth: W, headLength: W * ANTI_FORM.headLength,
+      fins: ANTI_FORM.fins, strands: serpent.isAlpha ? 2 : 0, glow: serpent.isAlpha ? 1.4 : 0.9, tail: 0.9,
+      time: stateRef.current.vitalEnergyWind, low: stateRef.current.lowEffectsMode === true
+    });
 
-      for (let i = serpent.segments.length - 1; i > 0; i--) {
-        const segment = serpent.segments[i];
-        const segRadius = radius * (1 - (i / serpent.segments.length) * 0.4);
-        
-        ctx.save();
-        ctx.fillStyle = darkGlow;
-        ctx.strokeStyle = baseColor;
-        ctx.lineWidth = 3;
-
-        if (serpent.antiEnergy === 'anti_foton') {
-          // Sharp/Hexagonal segments
-          ctx.beginPath();
-          for (let k = 0; k < 6; k++) {
-            const angle = (k * Math.PI) / 3;
-            const px = segment.x + Math.cos(angle) * segRadius;
-            const py = segment.y + Math.sin(angle) * segRadius;
-            if (k === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          // Thin inner core
-          ctx.fillStyle = '#0f172a';
-          ctx.beginPath();
-          ctx.arc(segment.x, segment.y, segRadius * 0.25, 0, Math.PI * 2);
-          ctx.fill();
-
-        } else if (serpent.antiEnergy === 'anti_hydro') {
-          // Liquid overlapping bubble
-          ctx.beginPath();
-          ctx.arc(segment.x, segment.y, segRadius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          // Inner gloss wet reflection dot
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-          ctx.beginPath();
-          ctx.arc(segment.x - segRadius * 0.35, segment.y - segRadius * 0.35, segRadius * 0.18, 0, Math.PI * 2);
-          ctx.fill();
-
-        } else if (serpent.antiEnergy === 'anti_aero') {
-          // Streamlined narrow triangles
-          ctx.beginPath();
-          const nextSeg = serpent.segments[i - 1] || segment;
-          const segAngle = Math.atan2(nextSeg.y - segment.y, nextSeg.x - segment.x);
-          
-          ctx.translate(segment.x, segment.y);
-          ctx.rotate(segAngle);
-
-          ctx.moveTo(segRadius * 1.1, 0);
-          ctx.lineTo(-segRadius * 0.6, segRadius * 0.7);
-          ctx.lineTo(-segRadius * 0.6, -segRadius * 0.7);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          // Aero wind sparkle trails (scattered particles)
-          if (Math.random() < 0.05) {
-            triggerBurstSparks(segment.x, segment.y, '#10b981', 'SOLAR_SPARK', 1);
-          }
-
-        } else if (serpent.antiEnergy === 'anti_termo') {
-          // Chunky square-circles (rounded rects)
-          ctx.beginPath();
-          ctx.roundRect(segment.x - segRadius, segment.y - segRadius, segRadius * 2, segRadius * 2, segRadius * 0.5);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = '#1e293b';
-          ctx.beginPath();
-          ctx.roundRect(segment.x - segRadius * 0.4, segment.y - segRadius * 0.4, segRadius * 0.8, segRadius * 0.8, segRadius * 0.15);
-          ctx.fill();
-        }
-
-        ctx.restore();
-      }
-    }
-
-    // SECTION 10 — HEAD VISUALS
     ctx.save();
     ctx.translate(serpent.x, serpent.y);
     ctx.rotate(serpent.angle ?? 0);
-
-    ctx.fillStyle = '#050b18';
-    ctx.strokeStyle = baseColor;
-    ctx.lineWidth = 4;
-
-    if (serpent.antiEnergy === 'anti_foton') {
-      // Elongated pointed head
-      ctx.beginPath();
-      ctx.moveTo(radius * 1.5, 0);
-      ctx.lineTo(-radius * 0.6, radius * 0.8);
-      ctx.lineTo(-radius * 1.2, radius * 0.5);
-      ctx.lineTo(-radius * 0.8, 0);
-      ctx.lineTo(-radius * 1.2, -radius * 0.5);
-      ctx.lineTo(-radius * 0.6, -radius * 0.8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Sharp lineal crimson eyes
-      ctx.fillStyle = '#ef4444';
-      ctx.shadowColor = '#f43f5e';
-      ctx.shadowBlur = 12;
-      ctx.fillRect(radius * 0.3, -radius * 0.4, 6.5, 1.8);
-      ctx.fillRect(radius * 0.3, radius * 0.3, 6.5, 1.8);
-
-    } else if (serpent.antiEnergy === 'anti_hydro') {
-      // Rounded droplet head
-      ctx.beginPath();
-      ctx.arc(0, 0, radius * 1.1, -Math.PI * 0.5, Math.PI * 0.5, true);
-      ctx.lineTo(-radius * 1.0, radius * 0.5);
-      ctx.lineTo(-radius * 0.7, 0);
-      ctx.lineTo(-radius * 1.0, -radius * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Glossy turquoise/cyan eyes
-      ctx.fillStyle = '#22d3ee';
-      ctx.shadowColor = '#06b6d4';
-      ctx.shadowBlur = 15;
-      ctx.beginPath();
-      ctx.arc(radius * 0.4, -radius * 0.35, 3.8, 0, Math.PI * 2);
-      ctx.arc(radius * 0.4, radius * 0.35, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-
-    } else if (serpent.antiEnergy === 'anti_aero') {
-      // Backward swept wings head
-      ctx.beginPath();
-      ctx.moveTo(radius * 1.3, 0);
-      ctx.lineTo(-radius * 0.4, radius * 1.3);
-      ctx.lineTo(-radius * 1.0, radius * 0.4);
-      ctx.lineTo(-radius * 0.6, 0);
-      ctx.lineTo(-radius * 1.0, -radius * 0.4);
-      ctx.lineTo(-radius * 0.4, -radius * 1.3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Neon green eyes
-      ctx.fillStyle = '#10b981';
-      ctx.shadowColor = '#34d399';
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(radius * 0.35, -radius * 0.3, 3.0, 0, Math.PI * 2);
-      ctx.arc(radius * 0.35, radius * 0.3, 3.0, 0, Math.PI * 2);
-      ctx.fill();
-
-    } else if (serpent.antiEnergy === 'anti_termo') {
-      // Chunky blocky heavy head
-      ctx.beginPath();
-      ctx.roundRect(-radius * 1.1, -radius * 1.1, radius * 2.3, radius * 2.2, radius * 0.4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Deep orange burning ember eyes
-      ctx.fillStyle = '#f97316';
-      ctx.shadowColor = '#ea580c';
-      ctx.shadowBlur = 18;
-      ctx.beginPath();
-      ctx.arc(radius * 0.5, -radius * 0.4, 4.2, 0, Math.PI * 2);
-      ctx.arc(radius * 0.5, radius * 0.4, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     // Active ability visual feedback pulse ring around head
     if (serpent.chargeTelegraphTimer && serpent.chargeTelegraphTimer > 0) {
@@ -11593,7 +11289,7 @@ export default function NexusSerpentDemo() {
     if (impactStyle === "solar_flash") {
       if (core.gameMode === 'nexus_assault' && el === 'foton') {
         // Foton neon/lime green laser impact
-        triggerBurstSparks(x, y, "#8DFF00", "SOLAR_SPARK", 10);
+        triggerBurstSparks(x, y, "#ffc23d", "SOLAR_SPARK", 10);
         triggerBurstSparks(x, y, "#ffffff", "SOLAR_SPARK", 6);
         core.particles.push({
           id: "foton_impact_ring_" + Math.random(),
@@ -13519,7 +13215,9 @@ export default function NexusSerpentDemo() {
     // RV-11: preserve snake-world identity through room 25, including bosses.
     // Visual adapter only: no edits to attacks, phases, health or collision radii.
     if (shouldUseSerpentBossSilhouette(core.assaultRun?.roomIndex ?? 0)) {
-      drawSerpentBossForm(ctx, boss, core.vitalEnergyWind);
+      const bossColor = boss.type === 'blackout_elite_core' ? '#ff3d5a' : boss.type === 'crimson_pulsar_core' ? '#ff7a2f' : '#b45cff';
+      drawBlackoutCreature(ctx, boss, blackoutMaterial(bossColor, boss.phase === 2 ? '#fff07a' : '#ff2d3d'),
+        boss.phase === 2 ? BOSS_FORM_ENRAGED : BOSS_FORM);
       // Preserve invulnerability and status effect indicators from the existing boss renderer.
       ctx.save();
       if ((boss.invulnTimer ?? 0) > 0) {
@@ -13912,6 +13610,40 @@ export default function NexusSerpentDemo() {
     ctx.restore();
   };
 
+  /** RV-14: cuerpo visual de cualquier Blackout. La IA, los golpes y los radios no cambian. */
+  const drawBlackoutCreature = (
+    ctx: CanvasRenderingContext2D, creature: any, material: SerpentMaterial, form: BlackoutForm, size = 1
+  ) => {
+    const core = stateRef.current;
+    const chains = blackoutChainsRef.current;
+    let state = chains.get(creature.id);
+    if (!state) {
+      if (chains.size > 90) chains.clear();
+      state = { chain: new TrailChain(form.joints, creature.radius * form.gap * size), health: creature.health, hit: 0 };
+      chains.set(creature.id, state);
+    }
+    if (creature.health < state.health) state.hit = 1;
+    state.health = creature.health;
+    const paused = core.gameState !== 'PLAYING';
+    if (!paused) {
+      state.chain.update(creature.x, creature.y, core.vitalEnergyWind + (creature.x + creature.y) * 0,
+        Math.atan2(core.player.y - creature.y, core.player.x - creature.x));
+      state.hit = Math.max(0, state.hit - 0.09);
+    }
+    const W = creature.radius * form.width * size;
+    // Fuera de pantalla solo se actualiza la cadena, no se dibuja.
+    const cam = getViewportCamera(), reach = creature.radius * (form.joints * form.gap + 6) * size;
+    if (Math.abs(creature.x - cam.centerX) > cam.viewW / cam.zoom / 2 + reach ||
+        Math.abs(creature.y - cam.centerY) > cam.viewH / cam.zoom / 2 + reach) return;
+    drawSerpent(ctx, {
+      points: state.chain.slither(W * form.wave), angle: state.chain.heading, material, head: form.head,
+      halfWidth: W, headLength: W * form.headLength, fins: form.fins, strands: form.strands ?? 0,
+      strandColors: form.strands ? [rgbCss(material.hot), '#ff3d5a'] : undefined,
+      glow: form.glow ?? 0.8, tail: 0.8, time: core.vitalEnergyWind, low: core.lowEffectsMode === true,
+      shadow: core.gameMode === 'nexus_assault', hit: state.hit, twin: form.twin
+    });
+  };
+
   const drawSerpentEnemy = (ctx: CanvasRenderingContext2D, enemy: any) => {
     const core = stateRef.current;
     if (!core) return;
@@ -13999,28 +13731,12 @@ export default function NexusSerpentDemo() {
       return;
     }
 
-    const bodyColor = enemy.color || '#ff5a6b';
-    const accentColor = enemy.accentColor || '#ffb0b7';
-    const glowColor = enemy.glowColor || '#8a1d2c';
-
     ctx.save();
 
     // Handle void serpentling phasing opacity
     if (arch === 'void_serpentling' && enemy.alpha !== undefined) {
       ctx.globalAlpha = enemy.alpha;
     }
-
-    // --- AURA BLACKOUT HOSTIL ---
-    const glowRadius = radius * 2.2;
-    const enemyGrad = ctx.createRadialGradient(enemy.x, enemy.y, 1, enemy.x, enemy.y, glowRadius);
-    enemyGrad.addColorStop(0, glowColor);
-    enemyGrad.addColorStop(0.4, 'rgba(10, 5, 24, 0.4)');
-    enemyGrad.addColorStop(1, 'transparent');
-
-    ctx.fillStyle = enemyGrad;
-    ctx.beginPath();
-    ctx.arc(enemy.x, enemy.y, glowRadius, 0, Math.PI * 2);
-    ctx.fill();
 
     // --- ENEMY COMBAT ATTACK TELEGRAPHS (QA Checkpoint 3.1) ---
     if (arch === 'spitter_serpent') {
@@ -14095,220 +13811,8 @@ export default function NexusSerpentDemo() {
       }
     }
 
-    // --- RENDER SEGMENTS (from tail to neck/head) ---
-    if (enemy.segments && enemy.segments.length > 1) {
-      for (let i = enemy.segments.length - 1; i > 0; --i) {
-        const seg = enemy.segments[i];
-        const nextSeg = enemy.segments[i - 1];
-        
-        // Taper segment size from head to tail
-        const progress = i / enemy.segments.length; // 0 near head, 1 near tail
-        const segRadius = radius * (0.88 - progress * 0.45);
-
-        // Segment fill and stroke
-        ctx.fillStyle = '#0a0518';
-        ctx.strokeStyle = bodyColor;
-        ctx.lineWidth = 2.0;
-
-        // Custom segment styles by archetype
-        if (arch === 'armored_serpent') {
-          // Draw armor plating rings/plates around segments
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius * 1.35, 0, Math.PI * 2);
-          ctx.strokeStyle = accentColor;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
-          ctx.fillStyle = glowColor;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (arch === 'void_serpentling') {
-          // Hollow ring segments
-          ctx.fillStyle = 'rgba(36, 0, 74, 0.2)';
-          ctx.strokeStyle = glowColor;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          // Core point
-          ctx.fillStyle = accentColor;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius * 0.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (arch === 'splitter_serpent') {
-          // Draw separate energy sparks in between segments
-          const midX = (seg.x + nextSeg.x) / 2;
-          const midY = (seg.y + nextSeg.y) / 2;
-          ctx.fillStyle = accentColor;
-          ctx.beginPath();
-          ctx.arc(midX, midY, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = bodyColor;
-          ctx.lineWidth = 2.0;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (arch === 'crawler_serpent') {
-          // Crawler spikes / legs
-          const dx = nextSeg.x - seg.x;
-          const dy = nextSeg.y - seg.y;
-          const angle = Math.atan2(dy, dx) + Math.PI / 2;
-
-          ctx.strokeStyle = accentColor;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          // left spike
-          ctx.moveTo(seg.x, seg.y);
-          ctx.lineTo(seg.x + Math.cos(angle) * (segRadius * 1.5), seg.y + Math.sin(angle) * (segRadius * 1.5));
-          // right spike
-          ctx.moveTo(seg.x, seg.y);
-          ctx.lineTo(seg.x - Math.cos(angle) * (segRadius * 1.5), seg.y - Math.sin(angle) * (segRadius * 1.5));
-          ctx.stroke();
-
-          ctx.fillStyle = '#0a0518';
-          ctx.strokeStyle = bodyColor;
-          ctx.lineWidth = 2.0;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          // standard / baby_serpent / twin_head_serpent / spitter_serpent segment
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, segRadius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
-
-    // --- RENDER GLOWING HEAD ---
-    const headX = enemy.x;
-    const headY = enemy.y;
-
-    ctx.fillStyle = '#0a0518';
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 2.5;
-
-    if (arch === 'armored_serpent') {
-      // Hexagonal armored head
-      ctx.beginPath();
-      for (let j = 0; j < 6; j++) {
-        const ang = (j / 6) * Math.PI * 2 + core.vitalEnergyWind * 0.2;
-        const px = headX + Math.cos(ang) * radius;
-        const py = headY + Math.sin(ang) * radius;
-        if (j === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Armored front plate
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.arc(headX, headY, radius * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-
-    } else if (arch === 'twin_head_serpent') {
-      // Draw twin heads! One slightly angled left, one right.
-      const dx = (enemy.segments && enemy.segments.length > 1) ? (enemy.x - enemy.segments[1].x) : 0;
-      const dy = (enemy.segments && enemy.segments.length > 1) ? (enemy.y - enemy.segments[1].y) : 0;
-      const baseAngle = (dx === 0 && dy === 0) ? core.vitalEnergyWind : Math.atan2(dy, dx);
-
-      [-0.32, 0.32].forEach((offsetAngle) => {
-        const hAngle = baseAngle + offsetAngle;
-        const hx = headX + Math.cos(hAngle) * (radius * 0.6);
-        const hy = headY + Math.sin(hAngle) * (radius * 0.6);
-        const hr = radius * 0.75;
-
-        ctx.fillStyle = '#0a0518';
-        ctx.strokeStyle = bodyColor;
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Little glowing slit eye in each head
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(hx + Math.cos(hAngle) * (hr * 0.3), hy + Math.sin(hAngle) * (hr * 0.3), 1.8, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-    } else if (arch === 'spitter_serpent') {
-      // Prominent triangular firing snout head
-      const dx = (enemy.segments && enemy.segments.length > 1) ? (enemy.x - enemy.segments[1].x) : 0;
-      const dy = (enemy.segments && enemy.segments.length > 1) ? (enemy.y - enemy.segments[1].y) : 0;
-      const angle = (dx === 0 && dy === 0) ? core.vitalEnergyWind : Math.atan2(dy, dx);
-
-      ctx.beginPath();
-      ctx.moveTo(headX + Math.cos(angle) * (radius * 1.4), headY + Math.sin(angle) * (radius * 1.4));
-      ctx.lineTo(headX + Math.cos(angle + 2.1) * radius, headY + Math.sin(angle + 2.1) * radius);
-      ctx.lineTo(headX + Math.cos(angle - 2.1) * radius, headY + Math.sin(angle - 2.1) * radius);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Pulsing weapon core mouth
-      const mouthSize = radius * (0.35 + Math.sin(core.vitalEnergyWind * 6.0) * 0.1);
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.arc(headX + Math.cos(angle) * (radius * 0.4), headY + Math.sin(angle) * (radius * 0.4), mouthSize, 0, Math.PI * 2);
-      ctx.fill();
-
-    } else if (arch === 'void_serpentling') {
-      // Corrupt diamond head with empty central void
-      const dx = (enemy.segments && enemy.segments.length > 1) ? (enemy.x - enemy.segments[1].x) : 0;
-      const dy = (enemy.segments && enemy.segments.length > 1) ? (enemy.y - enemy.segments[1].y) : 0;
-      const angle = (dx === 0 && dy === 0) ? core.vitalEnergyWind : Math.atan2(dy, dx);
-
-      ctx.beginPath();
-      ctx.moveTo(headX + Math.cos(angle) * (radius * 1.25), headY + Math.sin(angle) * (radius * 1.25));
-      ctx.lineTo(headX + Math.cos(angle + Math.PI / 2) * radius, headY + Math.sin(angle + Math.PI / 2) * radius);
-      ctx.lineTo(headX - Math.cos(angle) * (radius * 0.8), headY - Math.sin(angle) * (radius * 0.8));
-      ctx.lineTo(headX + Math.cos(angle - Math.PI / 2) * radius, headY + Math.sin(angle - Math.PI / 2) * radius);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Void core
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.arc(headX, headY, radius * 0.3, 0, Math.PI * 2);
-      ctx.stroke();
-
-    } else {
-      // standard / baby_serpent / crawler_serpent sleek circular head
-      ctx.beginPath();
-      ctx.arc(headX, headY, radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Slit glowing eyes
-      const dx = (enemy.segments && enemy.segments.length > 1) ? (enemy.x - enemy.segments[1].x) : 0;
-      const dy = (enemy.segments && enemy.segments.length > 1) ? (enemy.y - enemy.segments[1].y) : 0;
-      const angle = (dx === 0 && dy === 0) ? core.vitalEnergyWind : Math.atan2(dy, dx);
-
-      // Draw two glowing slashes representing eyes
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      [-0.4, 0.4].forEach((offsetAngle) => {
-        const eyeAngle = angle + offsetAngle;
-        const ex = headX + Math.cos(eyeAngle) * (radius * 0.5);
-        const ey = headY + Math.sin(eyeAngle) * (radius * 0.5);
-        ctx.beginPath();
-        ctx.moveTo(ex, ey);
-        ctx.lineTo(ex + Math.cos(angle) * 3, ey + Math.sin(angle) * 3);
-        ctx.stroke();
-      });
-    }
+    drawBlackoutCreature(ctx, enemy, blackoutMaterial(enemy.color || '#ff5a6b', arch === 'void_serpentling' ? '#d9a6ff' : '#ff2d3d'),
+      BLACKOUT_FORMS[arch] ?? BLACKOUT_FORMS.baby_serpent, enemy.isElite ? 1.22 : 1);
 
     // Draw status effect indicators above enemy head (Modular 3G HUD)
     if (enemy.statusEffects && enemy.statusEffects.length > 0) {
@@ -15132,7 +14636,7 @@ export default function NexusSerpentDemo() {
         if (sig && Math.random() < trailChance) {
           let trailColor = sig.secondaryColor;
           if (core.gameMode === 'nexus_assault' && el === 'foton') {
-            trailColor = "#8DFF00";
+            trailColor = "#ffc23d";
           }
           const trailStyle = sig.trailStyle;
 
@@ -15655,36 +15159,19 @@ export default function NexusSerpentDemo() {
     createRoomPath(0);
     ctx.clip();
 
-    // 1. Render the dynamic living backdrop inside clipped room boundaries! (Implementation 2)
+    // RV-14: suelo tecnológico del Nexus, fijo al mundo.
+    const floorCam = getViewportCamera();
+    drawNexusFloor(ctx, {
+      centerX: floorCam.centerX, centerY: floorCam.centerY,
+      width: floorCam.viewW / floorCam.zoom, height: floorCam.viewH / floorCam.zoom
+    }, ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT,
+    { x: core.player.x, y: core.player.y, color: evolutionOf(core).isGaia ? '#2fe6d0' : rgbCss(energyMaterial(core.activeGuardian).accent) },
+    core.vitalEnergyWind, core.lowEffectsMode === true);
+
     drawAssaultLivingBackdrop(ctx, dt);
 
-    // Simplify grid if low effects active (QA Checkpoint 10.1)
     const isLowEffects = core.lowEffectsMode === true;
-    const gridSpacing = isLowEffects ? 200 : 100;
 
-    // RV-13: solo las líneas visibles, y una maestra cada 500 px para percibir el avance.
-    const gridCam = getViewportCamera();
-    const gridHalfW = gridCam.viewW / gridCam.zoom / 2;
-    const gridHalfH = gridCam.viewH / gridCam.zoom / 2;
-    const gridX0 = Math.max(boxMinX, Math.floor((gridCam.centerX - gridHalfW) / gridSpacing) * gridSpacing);
-    const gridX1 = Math.min(boxMaxX, gridCam.centerX + gridHalfW);
-    const gridY0 = Math.max(boxMinY, Math.floor((gridCam.centerY - gridHalfH) / gridSpacing) * gridSpacing);
-    const gridY1 = Math.min(boxMaxY, gridCam.centerY + gridHalfH);
-    for (const major of [false, true]) {
-      const step = major ? 500 : gridSpacing;
-      ctx.strokeStyle = major ? 'rgba(34, 211, 238, 0.13)' : 'rgba(34, 211, 238, 0.05)';
-      ctx.lineWidth = major ? 1.5 : 1;
-      ctx.beginPath();
-      for (let x = Math.ceil(gridX0 / step) * step; x <= gridX1; x += step) {
-        ctx.moveTo(x, gridY0);
-        ctx.lineTo(x, gridY1);
-      }
-      for (let y = Math.ceil(gridY0 / step) * step; y <= gridY1; y += step) {
-        ctx.moveTo(gridX0, y);
-        ctx.lineTo(gridX1, y);
-      }
-      ctx.stroke();
-    }
     ctx.restore();
 
     // Shade everything outside the true boundary shape (Implementation 3 / 5)
@@ -15843,7 +15330,7 @@ export default function NexusSerpentDemo() {
       const attackType = sig.attackType;
 
       if (core.gameMode === 'nexus_assault' && element === 'foton') {
-        mainCol = "#8DFF00"; // foton green / baseColor
+        mainCol = "#ffc23d"; // Foton dorado
         coreCol = "#ffffff"; // white-hot / coreColor
         glowCol = "#B6FF00"; // neon/lime green / trail & glowColor
       }
@@ -16114,55 +15601,6 @@ export default function NexusSerpentDemo() {
       ctx.restore();
     });
 
-    core.assaultRun.modules.forEach((mod: any) => {
-      const seg = resolveAssaultModuleAnchor(mod, core.player.segments, core.player);
-      if (seg) {
-        const pulse = 1.2 + Math.sin(core.vitalEnergyWind * 2.8 + Math.max(0,seg.index)) * 0.2;
-        const palette = getOrbiCorePalette(mod.element);
-        const radius = getAssaultCoreVisualRadius(mod) * pulse;
-
-        ctx.save();
-
-        // halo elemental
-        const glow = ctx.createRadialGradient(
-          seg.x,
-          seg.y,
-          0,
-          seg.x,
-          seg.y,
-          radius * 2.6
-        );
-        glow.addColorStop(0, palette.accent || palette.projectile);
-        glow.addColorStop(0.45, palette.bodyGlow || '#ffffff');
-        glow.addColorStop(1, "rgba(0,0,0,0)");
-
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(seg.x, seg.y, radius * 2.6, 0, Math.PI * 2);
-        ctx.fill();
-
-        // núcleo interno
-        ctx.fillStyle = palette.bodyCore || '#ffffff';
-        ctx.beginPath();
-        ctx.arc(seg.x, seg.y, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // anillo
-        ctx.strokeStyle = palette.accent || palette.projectile;
-        ctx.lineWidth = Math.max(1.5, radius * 0.18);
-        ctx.beginPath();
-        ctx.arc(seg.x, seg.y, radius * 1.25, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(seg.x, seg.y, radius * 0.35, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.restore();
-      }
-    });
-
     // Premium Room Transition Screen-Fade & Ripple Pulsation Effects (REBOOT 1.1F)
     const runStatus = core.assaultRun.run?.status;
     if (runStatus === 'transition_next_room') {
@@ -16230,6 +15668,21 @@ export default function NexusSerpentDemo() {
     initiateReset();
 
     const core = stateRef.current;
+    // RV-14: hornear materiales durante la cuenta atrás, no en mitad del combate.
+    blackoutChainsRef.current.clear();
+    const own = energyMaterial(guardian);
+    const jobs: (() => void)[] = [
+      () => headFor(own, 'baby'), () => headFor(own, 'young'), () => headFor(own, 'guardian'),
+      () => headFor(GAIA_MATERIAL, 'gaia'), ...ENERGY_ORDER.map(id => () => { partsFor(energyMaterial(id)); }),
+      ...(gameMode === 'nexus_assault' ? Object.entries(BLACKOUT_FORMS).map(([id, form]) => () => {
+        const arch = SERPENT_ENEMY_ARCHETYPES[id as SerpentEnemyArchetype];
+        if (arch) headFor(blackoutMaterial(arch.bodyColor, id === 'void_serpentling' ? '#d9a6ff' : '#ff2d3d'), form.head);
+      }) : []),
+      ...(gameMode === 'infinite' ? Object.values(ORBI_ANTI_ENERGY_REGISTRY).map(a => () => { headFor(blackoutMaterial(a.color), 'blackout'); }) : [])
+    ];
+    warmScene(gameMode);
+    const bakeNext = () => { jobs.shift()?.(); if (jobs.length) setTimeout(bakeNext, 30); };
+    setTimeout(bakeNext, 60);
     setCinematicActive(true);
     setCinematicTimerSeconds(4);
     cinematicTimerRef.current = 240; // 4 seconds at 60fps (3, 2, 1, FLUJO ORBI)
@@ -16336,21 +15789,11 @@ export default function NexusSerpentDemo() {
 
         // Unified Serpent Evolution & Scaling System (MÓDULO 5R.2A - Global Serpent Evolution)
         if (ENABLE_GLOBAL_SERPENT_EVOLUTION_SCALE_FIX) {
-          let mode: "red_vital" | "survival_nexus" | "nexus_assault" | "vital_flow" = "red_vital";
-          let resourceVal = 0;
-          if (core.gameMode === 'vital_flow') {
-            mode = "vital_flow";
-            resourceVal = core.vitalFlow ? core.vitalFlow.pickupsCollected : 0;
-          } else if (core.gameMode === 'infinite') {
-            mode = "survival_nexus";
-            resourceVal = core.timeElapsed || 0;
-          } else if (core.gameMode === 'nexus_assault') {
-            mode = "nexus_assault";
-            resourceVal = p.energy || 0;
-          } else {
-            mode = "red_vital";
-            resourceVal = p.pickupEvolutionEnergy || 0;
-          }
+          const evolution = evolutionOf(core);
+          const mode: EvolutionMode = core.gameMode === 'vital_flow' ? 'vital_flow'
+            : core.gameMode === 'infinite' ? 'survival_nexus'
+            : core.gameMode === 'nexus_assault' ? 'nexus_assault' : 'red_vital';
+          const resourceVal = evolution.value;
 
           // If player moves in demo mode, hide compact hint
           if (core.gameMode === 'demo' && showCompactControlHint) {
@@ -17026,7 +16469,8 @@ export default function NexusSerpentDemo() {
         cam.y += (camTargetY - cam.y) * QUALITY.cameraSmoothness * dt;
 
         // Smooth camera zoom: adjusts dynamically based on stage size and active cinematic awakening
-        let desiredZoom = p.evolution === 'SPARK' ? 1.05 : p.evolution === 'SOLAR_STREAM' ? 0.95 : p.evolution === 'GUARDIAN_SERPENT' ? 0.85 : 0.75;
+        // RV-14: mismo encuadre por etapa en todos los modos de exploración.
+        let desiredZoom = 1.1 - (evolutionOf(core).stage - 1) * 0.03;
         if (core.evolutionCinematic && core.evolutionCinematic.active) {
           // Epic close-up zoom punch when evolution is ongoing
           desiredZoom = 1.35;
@@ -17856,20 +17300,8 @@ export default function NexusSerpentDemo() {
           drawSpaceAtmosphereNebula(ctx, cam);
           syncAssaultModulesToBodySlots();
           drawNexusAssaultRoom(ctx, dt);
-          // Existing ORBI body first; supreme geometry visibly replaces its silhouette
-          // only after all nine energies are discovered. Boss buff is independent.
+          // RV-14: un solo render; GAIA es la etapa final y conserva sus núcleos dentro del cuerpo.
           drawPremiumOrbiSerpent(ctx);
-          if (core.assaultRun && isGaiaSupremeUnlocked(core.assaultRun)) {
-            drawGaiaSupremeForm(ctx, core.player, {
-              time: core.vitalEnergyWind,
-              lowEffects: core.lowEffectsMode === true,
-              flashSec: core.assaultRun.gaiaSupremeFlashSec,
-              convergenceSec: core.assaultRun.gaiaAwakenedSec
-            });
-            // RV-09B: retain physical elemental cores above the permanent GAIA armor.
-            // This is visual-only; the canonical module slots, firing and hitboxes remain unchanged.
-            drawGaiaSupremeVisibleCores(ctx, core.assaultRun.modules, core.player, core.vitalEnergyWind, core.lowEffectsMode === true);
-          }
           // Short, visible post-revival protection: world-space halo, no new physics.
           if (core.assaultRun && (core.assaultRun.reviveShieldSec ?? 0) > 0) {
             ctx.save();
@@ -17977,52 +17409,16 @@ export default function NexusSerpentDemo() {
     const width = isPanoramic ? core.arenaWidth : size;
     const wind = core.vitalEnergyWind;
 
-    // Layer 1: Dark cosmic base quadrant
-    ctx.fillStyle = '#030712';
-    ctx.fillRect(0, 0, width, size);
-
-    // Layer 2: Glowing soft gas clouds (Nebulizaciones adaptadas al perfil de rendimiento)
-    const detail = PERFORMANCE_PROFILE[performanceProfile].backgroundDetail;
-    const nebulas = [];
-    if (detail === 'high') {
-      nebulas.push(
-        { x: width * 0.25, y: size * 0.25, r: 580, color: 'rgba(32, 214, 255, 0.08)' }, // Cyan glow
-        { x: width * 0.75, y: size * 0.70, r: 680, color: 'rgba(124, 77, 255, 0.08)' }, // Violet glow
-        { x: width * 0.50, y: size * 0.50, r: 500, color: 'rgba(251, 191, 36, 0.04)' },  // Gold glow
-        { x: width * 0.20, y: size * 0.80, r: 620, color: 'rgba(14, 165, 233, 0.07)' },  // Hydro blue
-        { x: width * 0.82, y: size * 0.22, r: 590, color: 'rgba(16, 185, 129, 0.06)' }   // Aero green
-      );
-    } else if (detail === 'medium') {
-      nebulas.push(
-        { x: width * 0.25, y: size * 0.25, r: 580, color: 'rgba(32, 214, 255, 0.08)' },
-        { x: width * 0.75, y: size * 0.70, r: 680, color: 'rgba(124, 77, 255, 0.08)' },
-        { x: width * 0.50, y: size * 0.50, r: 500, color: 'rgba(251, 191, 36, 0.04)' }
-      );
-    } else { // low
-      nebulas.push(
-        { x: width * 0.50, y: size * 0.50, r: 500, color: 'rgba(32, 214, 255, 0.04)' }
-      );
-    }
-
-    ctx.save();
-    nebulas.forEach((neb, i) => {
-      // Slow drifting wind kinetics for ambient space depth
-      const driftX = Math.sin(wind * 0.12 + i) * 35;
-      const driftY = Math.cos(wind * 0.12 + i) * 35;
-
-      const grad = ctx.createRadialGradient(
-        neb.x + driftX, neb.y + driftY, 5,
-        neb.x + driftX, neb.y + driftY, neb.r + Math.sin(wind * 0.25 + i) * 30
-      );
-      grad.addColorStop(0, neb.color);
-      grad.addColorStop(1, 'transparent');
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(neb.x + driftX, neb.y + driftY, neb.r * 1.25, 0, Math.PI * 2);
-      ctx.fill();
+    // RV-14: nebulosa horneada con paralaje, propia de cada modo.
+    const sky = getViewportCamera();
+    // En Assault el suelo opaco tapa el cielo salvo junto a los bordes: no se pinta lo que no se ve.
+    const halfW = sky.viewW / sky.zoom / 2, halfH = sky.viewH / sky.zoom / 2;
+    const covered = core.gameMode === 'nexus_assault' && sky.centerX - halfW > 20 && sky.centerY - halfH > 20 &&
+      sky.centerX + halfW < ASSAULT_WORLD_WIDTH - 20 && sky.centerY + halfH < ASSAULT_WORLD_HEIGHT - 20;
+    if (covered) return;
+    drawNebula(ctx, core.gameMode, {
+      centerX: sky.centerX, centerY: sky.centerY, width: sky.viewW / sky.zoom, height: sky.viewH / sky.zoom
     });
-    ctx.restore();
 
     // Draw pulsing violet/crimson ambient background overlay if Surge is active or Threat is high
     if (core.surgeActive || core.threatLevel >= 2) {
@@ -19122,1063 +18518,77 @@ export default function NexusSerpentDemo() {
   // Draw Player Avatar: Tapered energy ribbon trail + symmetrical reactor core
   // GAIA adornment is an armor layer; elemental modules still sit visibly above it.
   // Do not create new modules or mutate body slot positions for this render pass.
-  const drawGaiaSupremeVisibleCores = (
-    ctx: CanvasRenderingContext2D,
-    modules: OrbiCombatModule[],
-    player: typeof stateRef.current.player,
-    time: number,
-    lowEffects: boolean
-  ) => {
-    for (const mod of modules) {
-      const seg = resolveAssaultModuleAnchor(mod, player.segments, player);
-      if (!seg) continue;
-      const palette = getOrbiCorePalette(mod.element);
-      const radius = getAssaultCoreVisualRadius(mod) * 1.08;
-      const pulse = 1 + Math.sin(time * 2.5 + Math.max(0, seg.index)) * 0.06;
-      const r = radius * pulse;
-      ctx.save();
-      const aura = ctx.createRadialGradient(seg.x, seg.y, r * 0.35, seg.x, seg.y, r * (lowEffects ? 1.55 : 1.9));
-      aura.addColorStop(0, palette.accent || palette.projectile);
-      aura.addColorStop(0.38, palette.bodyGlow || palette.projectile);
-      aura.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 0.65;
-      ctx.fillStyle = aura;
-      ctx.beginPath(); ctx.arc(seg.x, seg.y, r * (lowEffects ? 1.55 : 1.9), 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = palette.bodyCore || '#ffffff';
-      ctx.beginPath(); ctx.arc(seg.x, seg.y, r * 0.78, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = palette.accent || palette.projectile;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.arc(seg.x, seg.y, r * 1.18, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.80)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath(); ctx.arc(seg.x, seg.y, r * 0.43, -Math.PI * 0.8, Math.PI * 0.1); ctx.stroke();
-      ctx.restore();
-    }
-  };
-
-  const drawPremiumOrbiSerpent = (
-    ctx: CanvasRenderingContext2D,
-    playerOverride?: any,
-    options?: {
-      canonicalProfile?: OrbiSerpentCanonicalProfile;
-      mode?: "red_vital" | "survival_nexus" | "nexus_assault" | "vital_flow";
-      heroId?: string;
-    }
-  ) => {
+  const drawPremiumOrbiSerpent = (ctx: CanvasRenderingContext2D) => {
     const core = stateRef.current;
-    const p = playerOverride || core.player;
-    let theme = GUARDIAN_THEMES[core.activeGuardian];
-
-    // FOTON GREEN OVERRIDE
-    if (core.activeGuardian === 'FOTON' && ENABLE_VITAL_FLOW_FOTON_GREEN_OVERRIDE) {
-      theme = {
-        ...theme,
-        primaryColor: ORBI_FOTON_VISUAL_PALETTE.core,
-        secondaryColor: ORBI_FOTON_VISUAL_PALETTE.glow,
-        auraColor: ORBI_FOTON_VISUAL_PALETTE.aura,
-        particleColor: ORBI_FOTON_VISUAL_PALETTE.core,
-        trailColor: ORBI_FOTON_VISUAL_PALETTE.trail
-      };
-    }
-
+    const p = core.player as typeof core.player & { bodyScale?: number; evolveFlash?: number; drawnStage?: number };
     if (p.segments.length === 0) return;
+    const run = core.gameMode === 'nexus_assault' ? core.assaultRun : null;
+    const evolution = evolutionOf(core);
+    const anatomy = serpentAnatomy(evolution.stage);
 
-    const originalSegments = p.segments;
-    const isVitalFlow = core.gameMode === 'vital_flow';
-
-    if (isVitalFlow && ENABLE_VITAL_FLOW_LONG_TAIL_RENDER_OPTIMIZATION) {
-      p.segments = getVitalFlowRenderableSegments(originalSegments);
-    }
-
-    // Determine standard canonical profile
-    let canonicalProfile = options?.canonicalProfile;
-    if (!canonicalProfile) {
-      const mode = options?.mode || (core.gameMode === 'infinite' ? 'survival_nexus' : core.gameMode as any) || "red_vital";
-      const heroId = options?.heroId || core.activeGuardian || "FOTON";
-      
-      let stage = 1;
-      let evolutionEnergy = 0;
-      if (mode === 'vital_flow' && core.vitalFlow) {
-        stage = getVitalFlowEvolutionStage(core.vitalFlow.pickupsCollected);
-        evolutionEnergy = core.vitalFlow.pickupsCollected;
-      } else if (p.visualProfile) {
-        stage = p.visualProfile.stage;
-        evolutionEnergy = p.pickupEvolutionEnergy || 0;
-      } else {
-        evolutionEnergy = p.pickupEvolutionEnergy || 0;
-        stage = getOrbiSerpentEvolutionVisualProfile({ mode, pickupsOrEnergy: evolutionEnergy }).stage;
-      }
-
-      canonicalProfile = getOrbiSerpentCanonicalProfile({
-        mode,
-        heroId,
-        stage,
-        evolutionEnergy
+    // Crecimiento suave entre etapas y destello al evolucionar.
+    if (p.drawnStage !== undefined && evolution.stage > p.drawnStage && core.gameState === 'PLAYING') {
+      p.evolveFlash = 1;
+      core.floatingTexts.push({
+        id: 'evo_' + evolution.stage + '_' + Math.random(), x: p.x, y: p.y - 70,
+        text: evolution.isGaia ? 'GAIA · UNIÓN DE LAS NUEVE ENERGÍAS' : 'EVOLUCIÓN ' + evolution.shortLabel,
+        color: evolution.isGaia ? '#7ff2df' : rgbCss(energyMaterial(core.activeGuardian).rim), life: 2.4, size: evolution.isGaia ? 26 : 20
       });
-
-      // Maintain visual smoothing
-      if (p.visualProfile) {
-        canonicalProfile.headScale = p.visualProfile.headScale;
-        canonicalProfile.bodyThickness = p.visualProfile.thicknessMultiplier;
-        canonicalProfile.tailOrbScale = p.visualProfile.tailOrbScale;
-        const maxTailScale = canonicalProfile.headScale * 0.82;
-        if (canonicalProfile.tailOrbScale > maxTailScale) {
-          canonicalProfile.tailOrbScale = maxTailScale;
-        }
-      }
+      triggerAudioSign('Evolución ' + evolution.shortLabel, 'evolve');
     }
+    p.drawnStage = evolution.stage;
+    p.bodyScale = p.bodyScale === undefined ? anatomy.halfWidth : p.bodyScale + (anatomy.halfWidth - p.bodyScale) * 0.06;
+    const flash = p.evolveFlash ?? 0;
+    p.evolveFlash = Math.max(0, flash - 0.018);
 
-    let baseWidth = 44 * canonicalProfile.bodyThickness;
-    if (core.evolutionCinematic && core.evolutionCinematic.active) {
-      baseWidth *= 1.35; // Trail expands during evolution
-    }
+    const segments = core.gameMode === 'vital_flow' ? getVitalFlowRenderableSegments(p.segments) : p.segments;
+    const own = energyMaterial(core.activeGuardian);
+    const material = evolution.isGaia ? GAIA_MATERIAL : own;
+    const head: HeadVariant = anatomy.tier === 3 ? 'gaia' : anatomy.tier === 2 ? 'guardian' : anatomy.tier === 1 ? 'young' : 'baby';
+    // En Assault los núcleos son los módulos reales, en su segmento; en los demás modos, uno por etapa.
+    const cores: SerpentCore[] = run
+      ? run.modules.map((m: any) => ({
+          index: resolveAssaultModuleAnchor(m, segments, p).index + 1,
+          material: energyMaterial(m.element), scale: (evolution.isGaia ? 0.68 : 0.82) + Math.min(5, m.level ?? 1) * 0.035
+        }))
+      : Array.from({ length: anatomy.cores }, (_, i) => ({
+          t: 0.14 + (0.68 * (i + 0.5)) / anatomy.cores,
+          material: evolution.isGaia ? energyMaterial(ENERGY_ORDER[i]) : own, scale: evolution.isGaia ? 0.68 : 0.8
+        }));
+    const sinceHit = Date.now() - (p.lastHitTime ?? 0);
+    const convergence = (run?.gaiaAwakenedSec ?? 0) > 0;
 
-    // Helper for high-definition continuous tapered plasma ribbon:
-    const buildTaperedPath = (widthFactor: number, colorStyle: string, alphaVal: number) => {
+    if (flash > 0) {
       ctx.save();
-      ctx.globalAlpha = alphaVal;
-      ctx.strokeStyle = colorStyle;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      const total = p.segments.length;
-      if (total < 2) {
-        ctx.restore();
-        return;
-      }
-      
-      const firstWidth = baseWidth * widthFactor;
-      ctx.lineWidth = firstWidth;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.segments[0].x, p.segments[0].y);
-      ctx.stroke();
-
-      for (let i = 0; i < total - 1; i++) {
-        const seg1 = p.segments[i];
-        const seg2 = p.segments[i + 1];
-        const ratio1 = 1 - (i / total);
-        const ratio2 = 1 - ((i + 1) / total);
-        const ratio = (ratio1 + ratio2) / 2;
-        ctx.lineWidth = baseWidth * widthFactor * (0.35 + ratio * 0.65);
-        ctx.beginPath();
-        ctx.moveTo(seg1.x, seg1.y);
-        ctx.lineTo(seg2.x, seg2.y);
-        ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = rgbCss(material.rim);
+      for (const k of [1, 0.6]) {
+        ctx.globalAlpha = flash * 0.8 * k; ctx.lineWidth = 10 * flash * k + 1;
+        ctx.beginPath(); ctx.arc(p.x, p.y, (1 - flash) * 340 * k + 20, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
-    };
-
-    // RV-09: 9 distinct energy discoveries, not 9 physical slots (only 8 exist).
-    // Shape is persistent for the run; boss buff has a separate time limit.
-    const isGaiaActive = canonicalProfile.mode === 'nexus_assault'
-      && isGaiaSupremeUnlocked(core.assaultRun);
-
-    // Overriding visual label in HUD if Gaia is active
-    if (isGaiaActive && p.visualProfile) {
-      p.visualProfile.label = "E8 — ORBI GAIA SUPREME NEXUS";
     }
+    drawSerpent(ctx, {
+      points: [{ x: p.x, y: p.y }, ...segments], angle: p.angle, material, head,
+      halfWidth: p.bodyScale, headLength: p.bodyScale * 5.4,
+      fins: anatomy.fins, strands: anatomy.strands + (convergence ? 1 : 0),
+      strandColors: evolution.isGaia ? ['#7ff2df', '#ffd672', '#b9a2ff', '#ffffff'] : undefined,
+      glow: anatomy.glow + flash * 1.5 + (convergence ? 0.5 : 0), tail: anatomy.tail, cores,
+      time: core.vitalEnergyWind, low: core.lowEffectsMode === true, shadow: !!run,
+      hit: Math.max(flash, sinceHit < 260 ? 1 - sinceHit / 260 : 0)
+    });
 
-    // Dynamic Alphas (Section 10 Transparency Blueprint)
-    let bodyAlpha = 0.65;
-    let outerGlowAlpha = 0.40;
-    let scaleLineAlpha = 0.50;
-    let centralFilamentAlpha = 0.85;
-    let coreAlpha = 0.95;
-
-    // Section 11 Nexus Assault Multipliers
-    if (canonicalProfile.mode === 'nexus_assault') {
-      bodyAlpha *= 0.90; // assaultBodyScaleModifier
-      outerGlowAlpha *= 0.80; // assaultGlowModifier
-      coreAlpha = Math.min(1.0, coreAlpha * 1.15); // assaultCoreProminenceModifier
-    }
-
-    const bodyOuterGlowAlpha = (ENABLE_SERPENT_VISUAL_POLISH_5R3B ? 0.84 : 1.0) * outerGlowAlpha;
-    const bodyMidGlowAlpha = (ENABLE_SERPENT_VISUAL_POLISH_5R3B ? 0.88 : 1.0) * bodyAlpha;
-    const bodyRibbonAlpha = (ENABLE_SERPENT_VISUAL_POLISH_5R3B ? 0.92 : 1.0);
-    const internalCoreGlowAlpha = (ENABLE_SERPENT_VISUAL_POLISH_5R3B ? 0.90 : 1.0) * coreAlpha;
-
-    // Helper to draw natural energy scale joints on the serpent body (Módulo 5R.4 / Sección 3)
-    const buildEnergyScalesPattern = (baseW: number, colorStyle: string, alphaVal: number) => {
-      const total = p.segments.length;
-      if (total < 3) return;
-
-      ctx.save();
-      ctx.globalAlpha = alphaVal;
-      ctx.strokeStyle = colorStyle;
-      ctx.lineWidth = 1.8;
-      ctx.lineCap = 'round';
-
-      const step = 2; // Low frequency, not a fine grid
-      for (let i = 1; i < total - 1; i += step) {
-        const seg = p.segments[i];
-        const prev = p.segments[i - 1];
-        const next = p.segments[i + 1];
-
-        const dx = next.x - prev.x;
-        const dy = next.y - prev.y;
-        const segmentAngle = Math.atan2(dy, dx);
-        const perpAngle = segmentAngle + Math.PI / 2;
-
-        const ratio = 1 - (i / total);
-        const segmentWidth = baseW * (0.35 + ratio * 0.65);
-
-        // Draw backward curved scale arcs spanning across body width
-        ctx.beginPath();
-        const leftX = seg.x - Math.cos(perpAngle) * (segmentWidth * 0.45);
-        const leftY = seg.y - Math.sin(perpAngle) * (segmentWidth * 0.45);
-        const rightX = seg.x + Math.cos(perpAngle) * (segmentWidth * 0.45);
-        const rightY = seg.y + Math.sin(perpAngle) * (segmentWidth * 0.45);
-
-        const backX = seg.x - Math.cos(segmentAngle) * (segmentWidth * 0.25);
-        const backY = seg.y - Math.sin(segmentAngle) * (segmentWidth * 0.25);
-
-        ctx.moveTo(leftX, leftY);
-        ctx.quadraticCurveTo(backX, backY, rightX, rightY);
-        ctx.stroke();
-
-        // Connect the scale to create a natural central filament joint line
-        ctx.beginPath();
-        ctx.moveTo(seg.x, seg.y);
-        ctx.lineTo(backX, backY);
-        ctx.stroke();
-      }
-      ctx.restore();
-    };
-
-    // Layered Render of continuous glowing energy stream
-    if (canonicalProfile.stage >= 5) {
-      buildTaperedPath(isGaiaActive ? 1.75 : 3.4, isGaiaActive ? '#0d7567' : theme.auraColor,
-        (isGaiaActive ? 0.10 : 0.18) * canonicalProfile.auraScale * bodyOuterGlowAlpha);
-      buildTaperedPath(isGaiaActive ? 1.25 : 2.0, isGaiaActive ? '#62fcdc' : theme.secondaryColor,
-        (isGaiaActive ? 0.22 : 0.35) * canonicalProfile.trailScale * bodyMidGlowAlpha);
-    }
-
-    if (canonicalProfile.mode === 'vital_flow') {
-      buildTaperedPath(3.2, theme.auraColor, 0.15 * canonicalProfile.auraScale * bodyOuterGlowAlpha);
-      buildTaperedPath(1.9, theme.secondaryColor, 0.22 * canonicalProfile.trailScale * bodyMidGlowAlpha);
-    }
-
-    // Layer 1: Massive soft space aura glow
-    buildTaperedPath(isGaiaActive ? 1.55 : 2.4, isGaiaActive ? '#0d7567' : theme.auraColor,
-      (isGaiaActive ? 0.12 : 0.25) * canonicalProfile.auraScale * bodyOuterGlowAlpha);
-
-    // Layer 2: Plasma flow volume
-    buildTaperedPath(isGaiaActive ? 1.12 : 1.4, isGaiaActive ? '#36ceb6' : theme.secondaryColor,
-      (isGaiaActive ? 0.26 : 0.45) * canonicalProfile.trailScale * bodyMidGlowAlpha);
-
-    // Layer 2.5: Energy scale skin pattern (Módulo 5R.4 / Sección 3)
-    if (ENABLE_ENERGY_SCALE_SKIN_PATTERN) {
-      buildEnergyScalesPattern(baseWidth, isGaiaActive ? '#dffff5' : theme.primaryColor,
-        isGaiaActive ? scaleLineAlpha * 0.5 : scaleLineAlpha);
-    }
-
-    // Layer 3: Central glowing core (Central energy filament)
-    buildTaperedPath(isGaiaActive ? 0.55 : 0.72, isGaiaActive ? '#dbfff6' : theme.primaryColor,
-      centralFilamentAlpha * bodyRibbonAlpha);
-
-    // Layer 4: Pure white-hot innermost fusion spine
-    buildTaperedPath(isGaiaActive ? 0.20 : 0.24, '#ffffff', 1.0);
-
-    // Draw spaced canonical internal cores
-    const totalSegs = p.segments.length;
-    let coreCount = canonicalProfile.internalCoreCount;
-    if (canonicalProfile.mode === 'nexus_assault') {
-      const realEquippedCoreCount = (core.assaultRun && core.assaultRun.modules) ? core.assaultRun.modules.length : 1;
-      coreCount = Math.max(1, realEquippedCoreCount);
-    }
-    let coreIndices: number[] = [];
-    if (coreCount > 0 && totalSegs >= 3) {
-      if (canonicalProfile.mode === 'nexus_assault') {
-        coreIndices = getAssaultCanonicalCorePositions({
-          bodyPoints: p.segments,
-          coreCount: coreCount
-        });
-      } else if (ENABLE_CANONICAL_SERPENT_EVOLUTION_MODEL) {
-        coreIndices = getCanonicalCorePositions({
-          bodyPoints: p.segments,
-          coreCount: coreCount,
-          headPaddingRatio: 0.12,
-          tailPaddingRatio: 0.08
-        });
-      } else {
-        coreIndices = getCanonicalInternalCorePositions({
-          segments: p.segments,
-          desiredCoreCount: coreCount,
-          spacingMode: canonicalProfile.internalCoreSpacingMode
-        });
-      }
-
-      // Element palette mapping for cores
-      const elementColorMap: Record<string, { primary: string, secondary: string }> = {
-        foton: { primary: '#B6FF00', secondary: '#8DFF00' },
-        hydro: { primary: '#0ea5e9', secondary: '#2563eb' },
-        aero: { primary: '#10b981', secondary: '#14b8a6' },
-        termo: { primary: '#ff6a2a', secondary: '#ff2d00' },
-        terra: { primary: '#ff6a2a', secondary: '#ff2d00' },
-        magne: { primary: '#b58cff', secondary: '#7b4dff' },
-        aton: { primary: '#dfff4a', secondary: '#9aff00' },
-        kinetrix: { primary: '#ff2a85', secondary: '#ff7a1a' },
-        h2nova: { primary: '#00f0ff', secondary: '#00ffc8' },
-        quantum: { primary: '#6366f1', secondary: '#4f46e5' },
-        gaia: { primary: '#22c55e', secondary: '#15803d' }
-      };
-
-      coreIndices.forEach((segmentIndex, i) => {
-        const seg = p.segments[segmentIndex];
-        if (seg) {
-          ctx.save();
-          ctx.translate(seg.x, seg.y);
-          ctx.rotate(p.wingPhase * 0.5 + i * 0.3);
-
-          const size = (seg.size || 15) * 1.15;
-          let coreRadius = size * 0.88 * canonicalProfile.internalCoreRadiusScale;
-          let glowSize = size * 0.85 * canonicalProfile.internalCoreGlowScale;
-
-          if (canonicalProfile.mode === 'nexus_assault') {
-            coreRadius *= 1.30;
-            glowSize *= 1.30;
-          }
-
-          let primaryColor = theme.primaryColor;
-          let secondaryColor = theme.secondaryColor || theme.primaryColor;
-
-          // Multicolor Elemental cores (Sección 11 / Sección 5 / Sección 6)
-          if (ENABLE_ASSAULT_ELEMENTAL_CORE_COLORS && canonicalProfile.mode === 'nexus_assault' && core.assaultRun) {
-            const activeModules = core.assaultRun.modules || [];
-            const mod = activeModules[i];
-            if (mod) {
-              const palette = elementColorMap[mod.element] || elementColorMap['foton'];
-              primaryColor = palette.primary;
-              secondaryColor = palette.secondary;
-            }
-          }
-
-          // Dark backdrop for high contrast against green body
-          if (canonicalProfile.mode === 'nexus_assault') {
-            ctx.save();
-            ctx.fillStyle = 'rgba(2, 1, 8, 0.45)';
-            ctx.beginPath();
-            ctx.arc(0, 0, coreRadius * 1.2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
-
-          ctx.globalAlpha = 0.85 * internalCoreGlowAlpha;
-
-          // Radiant core background glow
-          const rGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, glowSize);
-          if (canonicalProfile.mode === 'nexus_assault') {
-            rGrad.addColorStop(0, '#ffffff');
-            rGrad.addColorStop(0.40, '#ffffff');
-            rGrad.addColorStop(0.65, primaryColor);
-            rGrad.addColorStop(0.85, secondaryColor);
-          } else {
-            rGrad.addColorStop(0, '#ffffff');
-            rGrad.addColorStop(0.35, primaryColor);
-            rGrad.addColorStop(0.75, secondaryColor);
-          }
-          rGrad.addColorStop(1, 'transparent');
-          ctx.fillStyle = rGrad;
-          ctx.beginPath();
-          ctx.arc(0, 0, glowSize, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Extra outer soft aura glow layer for Assault
-          if (canonicalProfile.mode === 'nexus_assault') {
-            ctx.save();
-            ctx.globalAlpha = 0.35 * internalCoreGlowAlpha;
-            const rGradOuter = ctx.createRadialGradient(0, 0, 1, 0, 0, glowSize * 1.4);
-            rGradOuter.addColorStop(0, primaryColor);
-            rGradOuter.addColorStop(0.5, secondaryColor);
-            rGradOuter.addColorStop(1, 'transparent');
-            ctx.fillStyle = rGradOuter;
-            ctx.beginPath();
-            ctx.arc(0, 0, glowSize * 1.4, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
-
-          // Symmetrical orbital rings (Sección 5: aros orbitales tipo átomo)
-          if (ENABLE_ORBITAL_CORE_RINGS) {
-            ctx.strokeStyle = primaryColor;
-            ctx.lineWidth = (canonicalProfile.mode === 'nexus_assault') ? 1.8 : 1.2;
-            ctx.globalAlpha = ((canonicalProfile.mode === 'nexus_assault') ? 0.85 : 0.65) * coreAlpha;
-            
-            // Atom-like Ring 1
-            ctx.beginPath();
-            ctx.ellipse(0, 0, coreRadius * 1.6, coreRadius * 0.6, -Math.PI / 4, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Atom-like Ring 2
-            ctx.beginPath();
-            ctx.ellipse(0, 0, coreRadius * 1.6, coreRadius * 0.6, Math.PI / 4, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Symmetrical spinning satellites (Sección 5: pequeños satélites o puntos orbitales)
-            const timeVal = performance.now() * 0.004;
-            if (canonicalProfile.mode === 'nexus_assault') {
-              // High-fidelity atom-like orbiters tracing both rings
-              ctx.save();
-              ctx.globalAlpha = 1.0 * coreAlpha;
-              
-              // Orbiter 1 (Ring 1, tilted -PI/4)
-              const phi1 = timeVal * 1.5 + i * 1.2;
-              const x1_ell = coreRadius * 1.6 * Math.cos(phi1);
-              const y1_ell = coreRadius * 0.6 * Math.sin(phi1);
-              const sat1X = x1_ell * Math.cos(-Math.PI / 4) - y1_ell * Math.sin(-Math.PI / 4);
-              const sat1Y = x1_ell * Math.sin(-Math.PI / 4) + y1_ell * Math.cos(-Math.PI / 4);
-              
-              ctx.fillStyle = '#ffffff';
-              ctx.beginPath();
-              ctx.arc(sat1X, sat1Y, 3.2, 0, Math.PI * 2);
-              ctx.fill();
-
-              // Add a small neon trail or glow to the orbiter
-              const oGrad1 = ctx.createRadialGradient(sat1X, sat1Y, 0, sat1X, sat1Y, 6);
-              oGrad1.addColorStop(0, '#ffffff');
-              oGrad1.addColorStop(0.5, secondaryColor);
-              oGrad1.addColorStop(1, 'transparent');
-              ctx.fillStyle = oGrad1;
-              ctx.beginPath();
-              ctx.arc(sat1X, sat1Y, 6, 0, Math.PI * 2);
-              ctx.fill();
-
-              // Orbiter 2 (Ring 2, tilted PI/4)
-              const phi2 = -timeVal * 1.8 - i * 0.7;
-              const x2_ell = coreRadius * 1.6 * Math.cos(phi2);
-              const y2_ell = coreRadius * 0.6 * Math.sin(phi2);
-              const sat2X = x2_ell * Math.cos(Math.PI / 4) - y2_ell * Math.sin(Math.PI / 4);
-              const sat2Y = x2_ell * Math.sin(Math.PI / 4) + y2_ell * Math.cos(Math.PI / 4);
-
-              ctx.fillStyle = '#ffffff';
-              ctx.beginPath();
-              ctx.arc(sat2X, sat2Y, 3.2, 0, Math.PI * 2);
-              ctx.fill();
-
-              const oGrad2 = ctx.createRadialGradient(sat2X, sat2Y, 0, sat2X, sat2Y, 6);
-              oGrad2.addColorStop(0, '#ffffff');
-              oGrad2.addColorStop(0.5, primaryColor);
-              oGrad2.addColorStop(1, 'transparent');
-              ctx.fillStyle = oGrad2;
-              ctx.beginPath();
-              ctx.arc(sat2X, sat2Y, 6, 0, Math.PI * 2);
-              ctx.fill();
-
-              ctx.restore();
-            } else {
-              const satAngle = timeVal + i * 1.5;
-              const satX = Math.cos(satAngle) * (coreRadius * 1.4);
-              const satY = Math.sin(satAngle) * (coreRadius * 0.5);
-
-              ctx.fillStyle = '#ffffff';
-              ctx.globalAlpha = 0.9 * coreAlpha;
-              ctx.beginPath();
-              ctx.arc(satX, satY, 2.5, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          } else {
-            // Symmetrical spinning orbit ring per internal core (classic)
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.2;
-            ctx.globalAlpha = 0.38;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, coreRadius * 1.5, coreRadius * 0.5, 0, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-
-          ctx.restore();
-        }
-      });
-    }
-
-    // Elegant tail energy flare / Solid terminal node (Sección 7)
-    if (totalSegs > 0) {
-      const lastSeg = p.segments[totalSegs - 1];
-      
-      // Determine largest core size (closest to head) for tail diameter reference
-      let largestCoreRadius = 12; // default
-      if (coreIndices.length > 0 && p.segments[coreIndices[0]]) {
-        const firstCoreSeg = p.segments[coreIndices[0]];
-        const sizeVal = (firstCoreSeg.size || 15) * 1.15;
-        largestCoreRadius = sizeVal * 0.88 * canonicalProfile.internalCoreRadiusScale;
-      } else if (p.segments.length > 0) {
-        const sizeVal = (p.segments[0].size || 15) * 1.15;
-        largestCoreRadius = sizeVal * 0.88 * canonicalProfile.internalCoreRadiusScale;
-      }
-
-      // tailNodeDiameter = largestInternalCoreDiameter
-      let tailNodeRadius = largestCoreRadius;
-      
-      // Enforce: No debe superar a la cabeza
-      const headRadius = 36 * canonicalProfile.headScale;
-      if (tailNodeRadius >= headRadius) {
-        tailNodeRadius = headRadius * 0.82;
-      }
-
-      if (ENABLE_SOLID_TAIL_TERMINAL_NODE) {
+    // Puntos vitales de Assault: aro discreto que se enciende solo al recibir el golpe.
+    if (run) {
+      const tail = p.segments[p.segments.length - 1];
+      for (const [zone, x, y, r] of [['head', p.x, p.y, getAssaultHeadHitRadius()], ['tail', tail.x, tail.y, getAssaultTailHitRadius()]] as const) {
+        const hit = p.lastHitZone === zone && sinceHit < 450;
+        if (!hit) continue;
         ctx.save();
-        
-        // Solid/dense radial core
-        const tailGrad = ctx.createRadialGradient(lastSeg.x, lastSeg.y, 1, lastSeg.x, lastSeg.y, tailNodeRadius);
-        tailGrad.addColorStop(0, '#ffffff'); // highly dense center
-        tailGrad.addColorStop(0.35, theme.primaryColor); // solid color
-        tailGrad.addColorStop(0.80, theme.secondaryColor); // dense outer rim
-        tailGrad.addColorStop(1, 'transparent');
-        
-        ctx.fillStyle = tailGrad;
-        ctx.beginPath();
-        ctx.arc(lastSeg.x, lastSeg.y, tailNodeRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Compact structural outer ring (Anillo estructural compacto, no aros orbitales de átomo)
-        ctx.strokeStyle = theme.secondaryColor;
-        ctx.lineWidth = 2.0;
-        ctx.globalAlpha = 0.82;
-        ctx.beginPath();
-        ctx.arc(lastSeg.x, lastSeg.y, tailNodeRadius * 1.25, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.restore();
-      } else {
-        // Classic energy flare
-        const tailFlareSize = baseWidth * 1.8 * canonicalProfile.tailOrbScale;
-        const tailGrad = ctx.createRadialGradient(lastSeg.x, lastSeg.y, 0, lastSeg.x, lastSeg.y, tailFlareSize);
-        tailGrad.addColorStop(0, '#ffffff');
-        tailGrad.addColorStop(0.3, theme.primaryColor);
-        tailGrad.addColorStop(0.65, theme.secondaryColor);
-        tailGrad.addColorStop(1, 'transparent');
-
-        ctx.save();
-        ctx.fillStyle = tailGrad;
-        ctx.beginPath();
-        ctx.arc(lastSeg.x, lastSeg.y, tailFlareSize, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = 1 - sinceHit / 450; ctx.strokeStyle = '#ff4d5e'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(x, y, r + sinceHit * 0.06, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
       }
-    }
-
-    // DRAW PLAYER HEAD (Symmetrical technology energy Reactor Core - NO biological reptile snout)
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.angle);
-
-    const headRadius = 36 * canonicalProfile.headScale;
-    const auraPulseSize = headRadius * (1.45 + Math.sin(p.wingPhase * 1.8) * 0.08);
-
-    // Resplandor frontal. RV-13: antes era un sector cerrado con una cuerda recta y se
-    // veía un rectángulo gris delante de la cabeza.
-    const emissionW = headRadius * 2.4;
-    ctx.save();
-    ctx.translate(headRadius * 0.9, 0);
-    ctx.scale(1, 0.6);
-    const emissionGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, emissionW);
-    emissionGrad.addColorStop(0, theme.auraColor);
-    emissionGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = emissionGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, emissionW, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Orbital technical rings
-    if (canonicalProfile.orbitalRings) {
-      ctx.strokeStyle = theme.primaryColor;
-      ctx.lineWidth = 1.5;
-      ctx.globalAlpha = (0.4 + Math.sin(p.wingPhase * 1.8) * 0.15) * (canonicalProfile.stage >= 6 ? 0.88 : 0.65);
-      ctx.beginPath();
-      ctx.ellipse(headRadius * 0.1, 0, headRadius * 1.4, headRadius * 0.45, p.wingPhase * 0.5, 0, Math.PI * 2);
-      ctx.stroke();
-
-      if (canonicalProfile.stage >= 6) {
-        ctx.strokeStyle = theme.secondaryColor;
-        ctx.lineWidth = 1.0;
-        ctx.globalAlpha = (0.4 + Math.sin(p.wingPhase * 1.8) * 0.15) * 0.88;
-        ctx.beginPath();
-        ctx.ellipse(headRadius * 0.1, 0, headRadius * 1.6, headRadius * 0.55, -p.wingPhase * 0.3, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-
-    // Micro satellite / orbital particle
-    if (canonicalProfile.microSatellite) {
-      ctx.save();
-      const satAngle = p.wingPhase * 2.5;
-      const satDist = headRadius * 1.5;
-      const satX = Math.cos(satAngle) * satDist;
-      const satY = Math.sin(satAngle) * (satDist * 0.45);
-      ctx.translate(satX, satY);
-      
-      const satGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, 4);
-      satGrad.addColorStop(0, '#ffffff');
-      satGrad.addColorStop(0.5, theme.primaryColor);
-      satGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = satGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Lateral stabilizers
-    if (canonicalProfile.stabilizerFins) {
-      ctx.save();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.fillStyle = theme.auraColor;
-      
-      // Top side stabilizer
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.2, -headRadius * 0.6);
-      ctx.lineTo(-headRadius * 0.8, -headRadius * 1.1);
-      ctx.lineTo(-headRadius * 0.5, -headRadius * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Bottom side stabilizer
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.2, headRadius * 0.6);
-      ctx.lineTo(-headRadius * 0.8, headRadius * 1.1);
-      ctx.lineTo(-headRadius * 0.5, headRadius * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      
-      ctx.restore();
-    }
-
-    // Forward-pointing intense energy node
-    if (isVitalFlow && canonicalProfile.stage >= 3) {
-      ctx.save();
-      const fGrad = ctx.createRadialGradient(headRadius * 0.8, 0, 1, headRadius * 0.8, 0, headRadius * 0.4);
-      fGrad.addColorStop(0, '#ffffff');
-      fGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = fGrad;
-      ctx.beginPath();
-      ctx.arc(headRadius * 0.8, 0, headRadius * 0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Extra cinematic orbital rings when transitioning
-    if (core.evolutionCinematic && core.evolutionCinematic.active) {
-      const ringRadius = headRadius * 2.2;
-      ctx.save();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.0;
-      ctx.globalAlpha = 0.95;
-      ctx.beginPath();
-      ctx.ellipse(headRadius * 0.1, 0, ringRadius, ringRadius * 0.4, p.wingPhase * 1.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.save();
-      ctx.strokeStyle = '#fbbf24'; // Gold
-      ctx.lineWidth = 1.2;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath();
-      ctx.ellipse(headRadius * 0.1, 0, ringRadius * 1.3, ringRadius * 0.5, -p.wingPhase * 0.9, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Soft glowing solar aura sphere
-    const headGrad = ctx.createRadialGradient(headRadius * 0.2, 0, 1, 0, 0, auraPulseSize);
-    headGrad.addColorStop(0, '#ffffff');
-    headGrad.addColorStop(0.35, theme.primaryColor);
-    headGrad.addColorStop(0.75, theme.secondaryColor);
-    headGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = headGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, auraPulseSize, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Symmetrical digital reactor core geometric panel (No animal mouth)
-    ctx.beginPath();
-    ctx.moveTo(headRadius * 1.45, 0); // focal vertex
-    ctx.lineTo(headRadius * 0.3, -headRadius * 0.8);
-    ctx.lineTo(-headRadius * 0.7, -headRadius * 0.45);
-    ctx.lineTo(-headRadius * 0.3, 0);
-    ctx.lineTo(-headRadius * 0.7, headRadius * 0.45);
-    ctx.lineTo(headRadius * 0.3, headRadius * 0.8);
-    ctx.closePath();
-
-    const shapeGrad = ctx.createLinearGradient(-headRadius * 0.7, 0, headRadius * 1.45, 0);
-    shapeGrad.addColorStop(0, theme.secondaryColor);
-    shapeGrad.addColorStop(0.6, theme.primaryColor);
-    shapeGrad.addColorStop(1, '#ffffff');
-    ctx.fillStyle = shapeGrad;
-    ctx.fill();
-
-    // Sharp electronic scanning visor eyes
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(headRadius * 0.5, -headRadius * 0.2);
-    ctx.lineTo(headRadius * 0.85, -headRadius * 0.12);
-    ctx.lineTo(headRadius * 0.42, -headRadius * 0.08);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(headRadius * 0.5, headRadius * 0.2);
-    ctx.lineTo(headRadius * 0.85, headRadius * 0.12);
-    ctx.lineTo(headRadius * 0.42, headRadius * 0.08);
-    ctx.closePath();
-    ctx.fill();
-
-    // Filamento interno blanco caliente
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.8;
-    ctx.globalAlpha = 0.95;
-    ctx.beginPath();
-    ctx.moveTo(-headRadius * 0.4, 0);
-    ctx.lineTo(headRadius * 0.75, 0);
-    ctx.stroke();
-
-    // Symmetrical Abstract layered energy wing plates
-    let wingsType = 'SPARK';
-    if (canonicalProfile.stage <= 2) {
-      wingsType = 'SPARK';
-    } else if (canonicalProfile.stage <= 4) {
-      wingsType = 'SOLAR_STREAM';
-    } else if (canonicalProfile.stage <= 6) {
-      wingsType = 'GUARDIAN_SERPENT';
-    } else {
-      wingsType = 'TITAN_SERPENT';
-    }
-
-    if (wingsType === 'SPARK') {
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.25, -headRadius * 0.15);
-      ctx.quadraticCurveTo(-headRadius * 0.8, -headRadius * 0.45, -headRadius * 1.15, -headRadius * 0.35);
-      ctx.moveTo(-headRadius * 0.25, headRadius * 0.15);
-      ctx.quadraticCurveTo(-headRadius * 0.8, headRadius * 0.45, -headRadius * 1.15, headRadius * 0.35);
-      ctx.stroke();
-
-    } else if (wingsType === 'SOLAR_STREAM') {
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, headRadius * 1.02, -Math.PI / 2.2, Math.PI / 2.2);
-      ctx.stroke();
-
-      ctx.strokeStyle = theme.primaryColor;
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.arc(0, 0, headRadius * 1.25, 0, Math.PI * 2);
-      ctx.stroke();
-
-    } else if (wingsType === 'GUARDIAN_SERPENT') {
-      const flap = Math.sin(p.wingPhase * 1.4) * headRadius * 0.4;
-      ctx.fillStyle = theme.auraColor;
-      ctx.strokeStyle = theme.primaryColor;
-      ctx.lineWidth = 2.0;
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.2, -headRadius * 0.4);
-      ctx.lineTo(-headRadius * 1.1, -headRadius * 2.3 - flap);
-      ctx.lineTo(headRadius * 0.35, -headRadius * 0.55);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.2, headRadius * 0.4);
-      ctx.lineTo(-headRadius * 1.1, headRadius * 2.3 + flap);
-      ctx.lineTo(headRadius * 0.35, headRadius * 0.55);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.5, -headRadius * 0.3);
-      ctx.lineTo(-headRadius * 1.4, -headRadius * 1.7 - flap * 0.6);
-      ctx.lineTo(headRadius * 0.1, -headRadius * 0.45);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.5, headRadius * 0.3);
-      ctx.lineTo(-headRadius * 1.4, headRadius * 1.7 + flap * 0.6);
-      ctx.lineTo(headRadius * 0.1, headRadius * 0.45);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = theme.secondaryColor;
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 1.1, -headRadius * 2.3 - flap);
-      ctx.quadraticCurveTo(-headRadius * 1.8, -headRadius * 2.5 - flap, -headRadius * 1.5, -headRadius * 1.2);
-      ctx.moveTo(-headRadius * 1.1, headRadius * 2.3 + flap);
-      ctx.quadraticCurveTo(-headRadius * 1.8, headRadius * 2.5 + flap, -headRadius * 1.5, headRadius * 1.2);
-      ctx.stroke();
-
-      ctx.save();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, headRadius * 1.8, headRadius * 0.6, p.wingPhase * 0.85, 0, Math.PI * 2);
-      ctx.stroke();
-      
-      ctx.strokeStyle = theme.primaryColor;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, headRadius * 2.1, headRadius * 0.7, -p.wingPhase * 0.85, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(headRadius * 0.15, -headRadius * 0.4);
-      ctx.quadraticCurveTo(headRadius * 0.48, 0, headRadius * 0.15, headRadius * 0.4);
-      ctx.stroke();
-
-    } else if (wingsType === 'TITAN_SERPENT') {
-      const flap = Math.sin(p.wingPhase * 1.1) * headRadius * 0.55;
-
-      ctx.fillStyle = theme.trailColor;
-      ctx.strokeStyle = theme.primaryColor;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(headRadius * 0.4, -headRadius * 0.12);
-      ctx.lineTo(headRadius * 1.65, 0); 
-      ctx.lineTo(headRadius * 0.4, headRadius * 0.12);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = theme.secondaryColor;
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.arc(-headRadius * 0.2, 0, headRadius * 1.45 + Math.sin(p.wingPhase * 1.2) * 4, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = theme.auraColor;
-      ctx.strokeStyle = theme.primaryColor;
-      ctx.lineWidth = 2.2;
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.3, -headRadius * 0.4);
-      ctx.lineTo(-headRadius * 1.25, -headRadius * 2.8 - flap);
-      ctx.lineTo(headRadius * 0.4, -headRadius * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.3, headRadius * 0.4);
-      ctx.lineTo(-headRadius * 1.25, headRadius * 2.8 + flap);
-      ctx.lineTo(headRadius * 0.4, headRadius * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.6, -headRadius * 0.3);
-      ctx.lineTo(-headRadius * 1.65, -headRadius * 2.2 - flap * 0.7);
-      ctx.lineTo(-headRadius * 0.1, -headRadius * 0.4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(-headRadius * 0.6, headRadius * 0.3);
-      ctx.lineTo(-headRadius * 1.65, headRadius * 2.2 + flap * 0.7);
-      ctx.lineTo(-headRadius * 0.1, headRadius * 0.4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Head Visual Target Rings (QA Checkpoint 2.1)
-    if (core.gameMode === 'nexus_assault') {
-      ctx.save();
-      const pulse = 1 + Math.sin(core.vitalEnergyWind * 4.5) * 0.15;
-      const outerR = (headRadius * 1.25) * pulse;
-      const isRecentlyHit = core.player.lastHitZone === 'head' && (Date.now() - core.player.lastHitTime < 450);
-
-      ctx.strokeStyle = isRecentlyHit ? `rgba(255, 255, 255, ${0.8 + Math.sin(Date.now() / 30) * 0.2})` : 'rgba(34, 211, 238, 0.75)';
-      ctx.lineWidth = isRecentlyHit ? 3.0 : 1.8;
-      if (isRecentlyHit) {
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.3)';
-        ctx.beginPath();
-        ctx.arc(0, 0, outerR * 1.15, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 4; i++) {
-        const ang = (i * Math.PI) / 2 - core.vitalEnergyWind * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(ang) * (outerR - 4), Math.sin(ang) * (outerR - 4));
-        ctx.lineTo(Math.cos(ang) * (outerR + 3), Math.sin(ang) * (outerR + 3));
-        ctx.stroke();
-      }
-
-      ctx.rotate(-p.angle);
-      ctx.fillStyle = isRecentlyHit ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
-      ctx.font = 'bold 8px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('NÚCLEO', 0, -outerR - 5);
-      ctx.restore();
-    }
-
-    // Render Elemental Combat Modules in Nexus Assault Mode
-    if (core.gameMode === 'nexus_assault' && core.assaultRun) {
-      core.assaultRun.modules.forEach((mod: any) => {
-        const index = mod.bodyIndex !== undefined ? mod.bodyIndex : (mod.segmentIndex !== undefined ? mod.segmentIndex : 3);
-        const seg = p.segments[index];
-        if (seg) {
-          ctx.save();
-          // SECCIÓN 7 & 8 — Paletas elementales canónicas oficiales completas de ORBI
-          const elementColorMap: Record<string, { primary: string, secondary: string, aura: string }> = {
-            foton: { primary: '#B6FF00', secondary: '#8DFF00', aura: 'rgba(182, 255, 0, 0.45)' }, // Foton -> verde solar/neón
-            hydro: { primary: '#0ea5e9', secondary: '#2563eb', aura: 'rgba(14, 165, 233, 0.45)' }, // Hydro -> azul/cian
-            aero: { primary: '#10b981', secondary: '#14b8a6', aura: 'rgba(16, 185, 129, 0.45)' }, // Aero -> turquesa/verde eólico
-            termo: { primary: '#ff6a2a', secondary: '#ff2d00', aura: 'rgba(255, 106, 42, 0.45)' }, // Termo -> rojo/naranja térmico
-            terra: { primary: '#ff6a2a', secondary: '#ff2d00', aura: 'rgba(255, 106, 42, 0.45)' }, // Terra -> termo
-            magne: { primary: '#b58cff', secondary: '#7b4dff', aura: 'rgba(181, 140, 255, 0.45)' }, // Magne -> violeta magnético
-            aton: { primary: '#dfff4a', secondary: '#9aff00', aura: 'rgba(223, 255, 74, 0.45)' }, // Aton -> amarillo nuclear
-            kinetrix: { primary: '#ff2a85', secondary: '#ff7a1a', aura: 'rgba(255, 42, 133, 0.45)' }, // Kinetrix -> magenta/rosa cinético
-            h2nova: { primary: '#00f0ff', secondary: '#00ffc8', aura: 'rgba(0, 240, 255, 0.45)' }, // H2Nova -> azul hidrógeno brillante
-            quantum: { primary: '#6366f1', secondary: '#4f46e5', aura: 'rgba(99, 102, 241, 0.45)' }, // Quantum -> púrpura/índigo profundo
-            gaia: { primary: '#22c55e', secondary: '#15803d', aura: 'rgba(34, 197, 94, 0.45)' }       // Gaia -> verde naturaleza/vida
-          };
-
-          const palette = elementColorMap[mod.element] || { primary: '#B6FF00', secondary: '#8DFF00', aura: 'rgba(182, 255, 0, 0.45)' };
-          const primaryColor = palette.primary;
-          const secondaryColor = palette.secondary;
-          const auraColor = palette.aura;
-
-          // SECCIÓN 2 & 9 Scales
-          let sizeMultiplier = 1.0;
-          let glowMultiplier = 1.0;
-          let alphaMultiplier = 1.0;
-          if (ENABLE_SERPENT_VISUAL_POLISH_5R3B) {
-            sizeMultiplier *= 0.92 * 0.92; // global internalCoreRadiusScale reduction (0.92) + assault additional reduction (0.92)
-            glowMultiplier *= 0.88;        // global internalCoreGlowScale reduction (0.88)
-            alphaMultiplier *= 0.92;       // global internalCoreAlpha reduction (0.92)
-          }
-
-          const size = (seg.size || 15) * sizeMultiplier;
-          const time = performance.now() * 0.005;
-          const pulse = 1 + Math.sin(time + index) * 0.15;
-          
-          ctx.globalAlpha = 0.85 * alphaMultiplier;
-
-          // Soft aura glow
-          const auraGrad = ctx.createRadialGradient(seg.x, seg.y, size * 0.2, seg.x, seg.y, size * 2.2 * pulse * glowMultiplier);
-          auraGrad.addColorStop(0, primaryColor);
-          auraGrad.addColorStop(0.4, 'rgba(0,0,0,0)');
-          ctx.fillStyle = auraGrad;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, size * 2.2 * pulse * glowMultiplier, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Symmetrical spinning orbit ring ("usar pequeño halo/aro orbital correspondiente")
-          ctx.strokeStyle = secondaryColor;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.save();
-          ctx.translate(seg.x, seg.y);
-          ctx.rotate(time * 0.5 + index);
-          ctx.ellipse(0, 0, size * 1.6 * pulse, size * 0.65 * pulse, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-
-          // Main core outline ring
-          ctx.strokeStyle = primaryColor;
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, size * 1.3 * pulse, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // White-hot inner core
-          const coreGrad = ctx.createRadialGradient(seg.x, seg.y, 1, seg.x, seg.y, size * 0.7);
-          coreGrad.addColorStop(0, '#ffffff');
-          coreGrad.addColorStop(0.5, primaryColor);
-          coreGrad.addColorStop(1, 'transparent');
-          ctx.fillStyle = coreGrad;
-          ctx.beginPath();
-          ctx.arc(seg.x, seg.y, size * 0.7, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Tiny satellite orbiting
-          const rotAngle = time * 0.8 + index;
-          const ox = seg.x + Math.cos(rotAngle) * (size * 1.35 * pulse);
-          const oy = seg.y + Math.sin(rotAngle) * (size * 1.35 * pulse);
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(ox, oy, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.restore();
-        }
-      });
-    }
-
-    // Tail Vital Marker (QA Checkpoint 2.2)
-    if (core.gameMode === 'nexus_assault' && p.segments && p.segments.length > 0) {
-      const tailSeg = p.segments[p.segments.length - 1];
-      const tailRadius = getAssaultTailHitRadius();
-      
-      ctx.save();
-      const pulse = 1 + Math.sin(core.vitalEnergyWind * 4.5) * 0.15;
-      const outerR = (tailRadius * 1.25) * pulse;
-      const isRecentlyHit = core.player.lastHitZone === 'tail' && (Date.now() - core.player.lastHitTime < 450);
-
-      ctx.translate(tailSeg.x, tailSeg.y);
-
-      ctx.strokeStyle = isRecentlyHit ? `rgba(255, 255, 255, ${0.8 + Math.sin(Date.now() / 30) * 0.2})` : 'rgba(244, 63, 94, 0.75)';
-      ctx.lineWidth = isRecentlyHit ? 3.0 : 1.8;
-      if (isRecentlyHit) {
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.3)';
-        ctx.beginPath();
-        ctx.arc(0, 0, outerR * 1.15, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 4; i++) {
-        const ang = (i * Math.PI) / 2 + core.vitalEnergyWind * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(ang) * (outerR - 4), Math.sin(ang) * (outerR - 4));
-        ctx.lineTo(Math.cos(ang) * (outerR + 3), Math.sin(ang) * (outerR + 3));
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = isRecentlyHit ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
-      ctx.font = 'bold 8px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('COLA', 0, -outerR - 5);
-      ctx.restore();
-    }
-
-    ctx.restore();
-
-    if (isVitalFlow && ENABLE_VITAL_FLOW_LONG_TAIL_RENDER_OPTIMIZATION) {
-      p.segments = originalSegments;
     }
   };
 
@@ -20462,6 +18872,7 @@ export default function NexusSerpentDemo() {
                   selectedGuardian={selectedGuardian}
                   themeSpecs={themeSpecs}
                   stats={stats}
+                  state={stateRef.current}
                   hudMode={hudMode}
                 />
                 <OrbiVitalPanel 
@@ -20573,7 +18984,7 @@ export default function NexusSerpentDemo() {
                 )}
 
                 {/* AS-R1B: unobtrusive HUD cue; informational, no attack or reward. */}
-                {gameMode === 'nexus_assault' && ASSAULT_RESONANCE_PREVIEW_ENABLED && (
+                {gameMode === 'nexus_assault' && ASSAULT_RESONANCE_PREVIEW_ENABLED && hudMode === 'full' && dimensions.height >= 560 && (
                   <div
                     className="w-44 sm:w-48 rounded-lg border border-cyan-400/25 bg-[#03111d]/90 px-2.5 py-2 backdrop-blur-sm shadow-lg"
                     aria-label="Estado del Cerco de Resonancia"
@@ -20651,8 +19062,9 @@ export default function NexusSerpentDemo() {
 
                 {/* RV-13: una sola columna. Antes sinergias y radar flotaban encima de estos paneles
                     y había un segundo botón de pausa oculto debajo. */}
-                <OrbiSynergyPanel stateRef={stateRef} hudMode={hudMode} />
-                <OrbiRadarPanel gameMode={gameMode} hudMode={hudMode} stateRef={stateRef} />
+                {/* RV-14: en pantallas bajas la serpiente manda; las flechas de borde sustituyen al radar. */}
+                {gameMode === 'nexus_assault' && dimensions.height >= 680 && <OrbiSynergyPanel stateRef={stateRef} hudMode={hudMode} />}
+                {dimensions.height >= 560 && <OrbiRadarPanel gameMode={gameMode} hudMode={hudMode} stateRef={stateRef} />}
               </div>
 
             </div>
@@ -20662,9 +19074,7 @@ export default function NexusSerpentDemo() {
           {gameMode !== 'vital_flow' && (
             <div 
               className={`absolute z-25 pointer-events-auto flex flex-col items-center gap-1 ${
-                isTouchDevice 
-                  ? "bottom-6 right-8" 
-                  : "bottom-6 left-1/2 transform -translate-x-1/2"
+                "bottom-6 right-8"
               }`}
               style={isTouchDevice ? {
                 paddingBottom: 'calc(env(safe-area-inset-bottom, 0px))',
@@ -20907,11 +19317,14 @@ export default function NexusSerpentDemo() {
                       >
                         <div className="flex justify-between items-center w-full">
                           <span className={`text-[8.5px] sm:text-[9px] font-mono font-bold uppercase px-2 py-0.5 border rounded ${badgeColors[upgrade.rarity] || badgeColors.common}`}>
-                            {upgrade.rarity}
+                            {({ common: 'Común', rare: 'Rara', epic: 'Épica', legendary: 'Legendaria' } as Record<string, string>)[upgrade.rarity] ?? upgrade.rarity}
                           </span>
                           <span className="font-mono text-[9px] text-slate-500">#{index + 1}</span>
                         </div>
                         
+                        {upgrade.element && (
+                          <div className="flex justify-center -my-1"><EnergyCoreIcon element={upgrade.element} size={92} /></div>
+                        )}
                         <div className="flex flex-col gap-1 mt-1">
                           <h3 className="font-mono font-black text-xs sm:text-sm tracking-wide text-white leading-snug">
                             {upgrade.title}
@@ -20932,7 +19345,7 @@ export default function NexusSerpentDemo() {
 
                 {/* Countdown / Failsafe footer representation */}
                 <div className="font-mono text-[9px] text-slate-500 mt-2 uppercase tracking-wider select-none animate-pulse">
-                  FALLSAFE ACTIVO: TRANSICIÓN AUTOMÁTICA EN {Math.max(0, 6 - Math.floor(stateRef.current.assaultRun?.upgradePanelTimer || 0))}S
+                  ELECCIÓN AUTOMÁTICA EN {Math.max(0, 12 - Math.floor(stateRef.current.assaultRun?.upgradePanelTimer || 0))}S
                 </div>
 
               </div>
@@ -21058,9 +19471,7 @@ export default function NexusSerpentDemo() {
       {gameState === 'START' && (
         <div className="orbi-premium-start absolute inset-0 z-40 flex flex-col items-center justify-start p-4 sm:p-6 text-center overflow-y-auto animate-fade-in">
           
-          {/* Symmetrical glowing energy backdrop sphere */}
-          <div className="absolute w-[450px] h-[450px] rounded-full bg-violet-600/10 blur-[120px] pointer-events-none" />
-          <div className="absolute w-[320px] h-[320px] rounded-full bg-cyan-600/10 blur-[90px] pointer-events-none mt-20" />
+          <div className="fixed inset-0 pointer-events-none"><MenuSerpents /></div>
 
           <div className="relative z-10 w-full max-w-[1640px] mx-auto flex flex-col items-center pt-4 sm:pt-7">
             
@@ -21677,7 +20088,7 @@ export default function NexusSerpentDemo() {
                 <span className="text-[10px] font-mono uppercase tracking-[0.19em] text-white/75">NÚCLEO ENERGÉTICO · VISTA ARTÍSTICA</span>
                 <span className="text-[10px] font-mono uppercase tracking-wider text-white/80">{GUARDIAN_THEMES[selectedGuardian].element}</span>
               </div>
-              <GuardianShowcaseArt guardianId={selectedGuardian} />
+              <GuardianSerpentCanvas guardianId={selectedGuardian} className="absolute inset-0 w-full h-full" />
               <div className="orbi-guardian-stage-bottom absolute bottom-3 left-4 right-4 z-10 flex items-center justify-between gap-2">
                 <span className="font-display tracking-[0.2em] text-sm font-black text-white">{selectedGuardian}</span>
                 <span className="text-[10px] font-mono tracking-wide text-slate-300">ORBI · ENLACE LISTO</span>
@@ -22320,7 +20731,7 @@ export default function NexusSerpentDemo() {
                     <div className="flex justify-between mt-1.5">
                       <span className="text-slate-500 text-left">FASE EVOLUCIÓN:</span>
                       <span className="text-sky-400 font-bold uppercase">
-                        E{getVitalFlowEvolutionStage(stateRef.current.vitalFlow.pickupsCollected)}
+                        {evolutionOf(stateRef.current).shortLabel}
                       </span>
                     </div>
 

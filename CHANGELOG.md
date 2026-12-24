@@ -6,6 +6,16 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-14 — Serpientes ORBI con cuerpo y materiales, evolución única E1 → GAIA (2026-12-24)
+- **Añadido:** motor de criaturas `src/gameplay/render/serpent/` (cuerpo translúcido con costillas y venas, cabeza de dragón, cuernos, aletas, cola y filamentos). Lo usan los nueve guardianes, GAIA, los Blackout, los jefes y las anti-serpientes de Supervivencia.
+- **Regla del creador:** las dimensiones dependen solo de la etapa; se eliminó la escala distinta por modo (1,0 / 0,96 / 0,82 / 0,95).
+- **Regla del creador:** en Assault la etapa es el número de energías reunidas; con las nueve nace GAIA. En los demás modos GAIA llega después de E8. Una sola tabla en `src/gameplay/evolution.ts` (antes había cuatro).
+- **Canon:** «Nuclear» = Aton. Son diez energías: nueve más GAIA.
+- **Modificado:** Foton es dorado también en partida, como en el arte de referencia; suelo tecnológico en Assault; nebulosa propia en cada modo; menú con ilustraciones del creador; selección de guardián y cartas con el motor del juego; HUD reducido en pantallas bajas.
+- **Sin cambios:** daño, cadencia, IA, radios de golpe y límites de núcleos.
+- **Balance por revisar:** umbrales de GAIA fuera de Assault (Red Vital 120, Supervivencia 165, Vital Flow 150).
+- **Pruebas:** `npm run qa:rv14`. **Pendiente:** prueba manual del creador, FPS en equipo real y teléfono.
+
 ### ASSAULT-RV-13 — Transición de salas, protección del dibujo y lectura (2026-12-24)
 - **Corregido:** el jugador saltaba hasta 2.209 px al centro antiguo en cada cambio de sala; un error de dibujo dejaba la pantalla sin actores para siempre; el velo exterior oscurecía la arena; el tiempo de sala no se reiniciaba y hundía la nota; el HUD mostraba una sala de más.
 - **Añadido:** flechas hacia hostiles fuera de pantalla y sacudida de impacto visible.

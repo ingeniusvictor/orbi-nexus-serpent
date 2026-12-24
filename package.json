@@ -30,7 +30,8 @@
     "qa:assault-rv10c": "node --import tsx --test src/gameplay/assault/blackoutIntelligence.test.ts && node scripts/qa-assault-rv10c-integration.mjs && npm run qa:assault-rv10b",
     "qa:assault-rv11": "node --import tsx --test src/gameplay/assault/visualContinuity.test.ts src/gameplay/assault/serpentBossVisual.test.ts && node scripts/qa-assault-rv11-integration.mjs && npm run qa:assault-rv10c",
     "qa:assault-rv12": "node --import tsx --test src/gameplay/assault/visualContinuity.test.ts && node scripts/qa-assault-rv12-integration.mjs && npm run qa:assault-rv11",
-    "qa:assault-rv13": "node --import tsx --test src/gameplay/render/renderSafety.test.ts && node scripts/qa-assault-rv13-integration.mjs && npm run qa:assault-rv12"
+    "qa:assault-rv13": "node --import tsx --test src/gameplay/render/renderSafety.test.ts && node scripts/qa-assault-rv13-integration.mjs && npm run qa:assault-rv12",
+    "qa:rv14": "node --import tsx --test src/gameplay/render/serpent/serpent.test.ts && npm run qa:assault-rv13"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -9,7 +9,7 @@ const tests=[
  ['camera uses Assault panoramic bounds',src.includes('resolveAssaultCamera(core.player, zoom, viewW, viewH,')&&src.includes('ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT')&&src.includes('cameraWorldHeight - halfH')],
  ['module re-anchoring',src.includes("syncAssaultModulesToBodySlots();\n      console.warn('[ASSAULT CONTINUITY]'")],
  ['boss serpent gate',src.includes('shouldUseSerpentBossSilhouette(core.assaultRun?.roomIndex ?? 0)')],
- ['serpent boss renderer',src.includes('drawSerpentBossForm(ctx, boss, core.vitalEnergyWind);')],
+ ['serpent boss renderer',src.includes('BOSS_FORM_ENRAGED : BOSS_FORM);')&&src.includes('drawBlackoutCreature(ctx, boss')],
  ['base serpent enemies unchanged',src.includes('drawSerpentEnemy(ctx, enemy);')]
 ];
 for(const [name,ok] of tests){assert.ok(ok,'RV11 integration: '+name);console.log('RV11 '+name+' OK');}

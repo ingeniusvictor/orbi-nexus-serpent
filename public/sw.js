@@ -1,6 +1,6 @@
-/* RV-19 — Juego sin conexión. La página se pide primero a la red (así llega cada versión nueva);
+/* RV-19 / web en Vercel — Juego sin conexión. La página se pide primero a la red (así llega cada versión nueva);
    los archivos con huella en el nombre nunca cambian y salen de la copia guardada. */
-const CACHE = 'orbi-nexus-v2';
+const CACHE = 'orbi-nexus-v3';
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -36,9 +36,12 @@ self.addEventListener('fetch', event => {
   }
   event.respondWith((async () => {
     const cache = await caches.open(CACHE), hit = await cache.match(event.request);
-    if (hit) return hit;
-    const fresh = await fetch(event.request);
-    if (fresh.ok) await cache.put(event.request, fresh.clone());
-    return fresh;
+    // Con huella en el nombre nunca cambian. La portada y los íconos conservan su nombre: primero la red, para que la web nueva llegue entera.
+    if (hit && /\/assets\/[^/]+-[\w-]{8}\.(?:js|css|woff2)$/.test(url.pathname)) return hit;
+    try {
+      const fresh = await fetch(event.request);
+      if (fresh.ok) await cache.put(event.request, fresh.clone()); else if (hit) return hit;
+      return fresh;
+    } catch { return hit ?? Response.error(); }
   })());
 });

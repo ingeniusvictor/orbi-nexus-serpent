@@ -14,6 +14,7 @@ import {
   Crown,
   Volume2,
   VolumeX,
+  Music,
   Compass,
   ArrowRight,
   Flame,
@@ -34,7 +35,7 @@ import {
 } from 'lucide-react';
 import { EnergyCoreIcon, GuardianSerpentCanvas, MenuSerpents } from './SerpentCanvas';
 import { GUARDIAN_SIGILS } from './GuardianShowcaseArt';
-import { selectNearestAssaultTarget } from '../gameplay/assault/targeting';
+import { selectNearestAssaultTarget, interceptPoint, aimSkill } from '../gameplay/assault/targeting';
 import { calculateResonanceHits } from '../gameplay/assault/resonanceCombat';
 import { rollAssaultRarity } from '../gameplay/assault/rarity';
 import { unlockGaiaByBoss, activateGaiaInNextRoom, tickGaiaAwakening, applyGaiaDamageBonus } from '../gameplay/assault/gaiaAwakening';
@@ -47,8 +48,12 @@ import { nextCharge, flankVelocity, splitAllowance } from '../gameplay/assault/b
 import { createFrameErrorReporter, recoverCanvasContext } from '../gameplay/render/frameGuard';
 import { SerpentCodex } from './SerpentCodex';
 import { combatSfx } from '../audio/sfx';
+import { serpentMusic } from '../audio/music';
+import { energiesIn } from '../audio/voices';
+import { allUnited, antiPool, crashPoint, createDirector, relicLevel, RELICS, growthFrom, healScale, hurtScale, packSize, SURVIVAL_ENERGY_MAX, rivalMix, shieldRecharge, spawnEvery, tickDirector } from '../gameplay/survival';
+import { drawCast, drawDirector, drawGoldenCompass, drawRelics } from '../gameplay/render/survival';
 import { DAILY_KEY, DAILY_ROOMS, dailyFor, dayKey, parseDailyLog, recordDaily, withSeed, type Daily, type DailyResult } from '../gameplay/daily';
-import { chooseAttack, createNet, hasGift, litCount, resolveAttack, tickNet, VEIN_SPEED, nextAttackIn, NODE_REACH, type VitalNet, type VitalNode } from '../gameplay/redVital';
+import { chooseAttack, createNet, GAIA_GUARD, hasGift, litCount, resolveAttack, tickNet, VEIN_SPEED, nextAttackIn, NODE_REACH, type VitalNet, type VitalNode } from '../gameplay/redVital';
 import { drawNetwork, drawNetworkHud, drawNodeCompass } from '../gameplay/render/network';
 import { DailyResultPanel, DailyStrip } from './DailyChallenge';
 import { CODEX_KEY, emptyCodex, parseCodex, unlockMemory, type Codex } from '../gameplay/codex';
@@ -2120,7 +2125,7 @@ const OrbiVitalPanel: React.FC<OrbiVitalPanelProps> = ({ gameMode, stats, themeS
     currentVal = stats.energy;
     maxVal = 100;
     color = '#a855f7';
-    label = 'ESTABILIDAD INTERNA';
+    label = 'ESTABILIDAD';
   } else {
     currentVal = stats.energy;
     maxVal = 100;
@@ -4266,6 +4271,7 @@ function getVitalFlowVisibleInternalCoreCount(stage: number, pickupsCollected: n
 
 // Shared constructor keeps survival resets aligned with the full initial state.
 const createInitialSurvivalState = () => ({
+      director: createDirector(),
       antiSerpents: [] as SurvivalAntiSerpent[],
       antiProjectiles: [] as SurvivalAntiProjectile[],
       hazards: [] as SurvivalHazardZone[],
@@ -4411,6 +4417,7 @@ export default function NexusSerpentDemo() {
 
   // Sound triggers
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [musicEnabled, setMusicEnabled] = useState(() => safeGetLocalStorage('orbi_music') !== 'off');
   const [lastSoundTrigger, setLastSoundTrigger] = useState<string>('');
 
   // Game UI/Screens state
@@ -5126,7 +5133,29 @@ export default function NexusSerpentDemo() {
   useEffect(() => {
     synthEngineInstance.enabled = soundEnabled;
     combatSfx.enabled = soundEnabled;
-  }, [soundEnabled]);
+    serpentMusic.enabled = soundEnabled && musicEnabled;
+  }, [soundEnabled, musicEnabled]);
+  // RV-17: la música lee la partida dos veces por segundo; no toca React ni el bucle de dibujo.
+  useEffect(() => {
+    const read = () => {
+      const core = stateRef.current, run = core.assaultRun, own = selectedGuardianRef.current.toLowerCase();
+      const sleeping = core.gameMode === 'vital_flow' && (core.vitalFlow?.pickupsCollected ?? 0) < PIXEL_GOAL;
+      let energies = [own], danger: 0 | 1 | 2 = 0;
+      if (core.gameMode === 'nexus_assault' && run) {
+        energies = energiesIn([own, ...run.modules.map((m: any) => m.element), ...(run.gaiaSeals ?? [])]);
+        danger = run.enemies.some((e: any) => e.isBoss && e.health > 0) ? 2 : run.run?.status === 'combat' && run.enemies.length ? 1 : 0;
+      } else if (core.gameMode === 'demo' && core.vitalNet) {
+        energies = energiesIn([own, ...core.vitalNet.nodes.filter(n => n.lit).map(n => n.id)]);
+        danger = core.sentinel && !core.sentinel.defeated ? 2 : core.vitalNet.nodes.some(n => n.attackedBy) ? 1 : 0;
+      } else if (core.gameMode === 'infinite' && core.survival) {
+        energies = energiesIn([own, ...Object.keys(core.survival.director.relics)]);
+        danger = core.survival.activeBlackoutEvent ? 2 : core.survival.antiSerpents.some(q => q.alive) ? 1 : 0;
+      }
+      serpentMusic.set({ on: core.gameState === 'PLAYING' && !sleeping && !cinematicActiveRef.current, energies, danger });
+    };
+    const id = setInterval(read, 500);
+    return () => { clearInterval(id); serpentMusic.set({ on: false, energies: [], danger: 0 }); };
+  }, [soundEnabled, musicEnabled]);
 
   const triggerAudioSign = (name: string, type: 'solar' | 'nexus' | 'blackout' | 'evolve' | 'ability' | 'reset' | 'soft_orbi_pulse' | 'soft_launch_chime' | 'countdown_background_pad' | 'rift_spawn') => {
     synthEngineInstance.play(type);
@@ -5877,16 +5906,19 @@ export default function NexusSerpentDemo() {
     p.score += 250 * lit;
     p.energy = Math.min(220, p.energy + 25);
     core.redVitalEvolutionEnergy = (core.redVitalEvolutionEnergy || 0) + 4;
+    // Mantiene al día el seguro contra saltos de etapa; si no, el siguiente orbe devolvía a la serpiente una etapa atrás.
+    core.redVitalVisualStage = Math.max(core.redVitalVisualStage || 1, getRedVitalLockedEvolutionState(core.redVitalEvolutionEnergy).stage);
     p.pickupEvolutionEnergy = core.redVitalEvolutionEnergy;
     core.camera.shakeTime = 14; core.camera.shakeIntensity = 5;
     triggerBurstSparks(fresh.x, fresh.y, rgbCss(energyMaterial(fresh.id).rim), 'COLLECT_SHOCKWAVE', 26);
-    combatSfx.hatch();
+    combatSfx.join(fresh.id);
     if (lit < 9 || net.awakened) return;
     // Canon: GAIA es la unión de las nueve energías. Al encender el noveno nodo, la serpiente es GAIA.
     net.awakened = true; net.awakenAt = core.timeElapsed; net.giftTimer = 8;
     core.redVitalEvolutionEnergy = Math.max(core.redVitalEvolutionEnergy, 120);
     core.redVitalVisualStage = 8;
     p.pickupEvolutionEnergy = core.redVitalEvolutionEnergy;
+    p.energy = Math.max(p.energy, 160);
     for (const n of net.nodes) { n.flash = 1; n.attackedBy = null; }
     core.orbs = core.orbs.filter(o => o.type !== 'BLACKOUT');
     for (const z of core.corruptionZones) z.purifiedAmount = z.requiredPurification;
@@ -5930,6 +5962,7 @@ export default function NexusSerpentDemo() {
       const orbY = pos.y + Math.sin(angle) * dist;
 
       core.orbs.push({
+        drop: 60 * 40,
         id: `surge_orb_${id}_${i}`,
         x: orbX,
         y: orbY,
@@ -6561,7 +6594,7 @@ export default function NexusSerpentDemo() {
     if (d < 240) {
       if (p.damageCooldown <= 0) {
         const theme = GUARDIAN_THEMES[core.activeGuardian];
-        const damageTaken = Math.round((s.phase === 'enraged' ? 26 : 18) * theme.resistanceModifier);
+        const damageTaken = Math.round((s.phase === 'enraged' ? 26 : 18) * theme.resistanceModifier * (core.vitalNet?.awakened ? GAIA_GUARD : 1));
 
         p.energy = Math.max(0, p.energy - damageTaken);
         p.score = Math.max(0, p.score - 75);
@@ -6778,7 +6811,7 @@ export default function NexusSerpentDemo() {
       if (p.damageCooldown <= 0) {
         const contactDamage = s.phase === "enraged" ? 30 : 20;
         const theme = GUARDIAN_THEMES[core.activeGuardian];
-        const damageTaken = Math.round(contactDamage * theme.resistanceModifier);
+        const damageTaken = Math.round(contactDamage * theme.resistanceModifier * (core.vitalNet?.awakened ? GAIA_GUARD : 1));
         
         p.energy = Math.max(0, p.energy - damageTaken);
         p.score = Math.max(0, p.score - 100);
@@ -7382,6 +7415,7 @@ export default function NexusSerpentDemo() {
       cooldown -= NEXUS_GUARDIAN_PULSE_MODIFIER.cooldownReduction;
     }
     if (hasGift(core.vitalNet, 'kinetrix')) cooldown *= 0.7;
+    if (core.gameMode === 'infinite') cooldown *= 1 - 0.18 * relicLevel(core.survival?.director, 'kinetrix');
     setAbilityCooldownRemaining(cooldown);
     core.ability.cooldownRemaining = cooldown * 60; // cooldown in seconds
   };
@@ -7499,7 +7533,7 @@ export default function NexusSerpentDemo() {
     const timeAlive = survival.elapsedTime ?? 0;
     survival.antiSerpentSpawnTimer = (survival.antiSerpentSpawnTimer ?? 0) + (1 / 60) * dt;
 
-    if (timeAlive < 25) return;
+    if (timeAlive < 7) return;
 
     const profile = getSurvivalDifficultyProfile(timeAlive);
     const hasAlpha = survival.antiSerpents.some(s => s.isAlpha && s.alive);
@@ -7509,13 +7543,11 @@ export default function NexusSerpentDemo() {
 
     if (aliveAntiSerpents.length >= maxAntiSerpents) return;
 
-    const spawnInterval =
-      timeAlive < 90 ? 35 :
-      timeAlive < 180 ? 28 :
-      22;
+    const spawnInterval = timeAlive < 12 ? 7 : spawnEvery(timeAlive);
 
     if (survival.antiSerpentSpawnTimer >= spawnInterval) {
-      spawnSurvivalAntiSerpent();
+      // Desde los 2:30 cazan en manada.
+      for (let i = 0; i < packSize(timeAlive) && aliveAntiSerpents.length + i < maxAntiSerpents; i++) spawnSurvivalAntiSerpent();
       survival.antiSerpentSpawnTimer = 0;
     }
   }
@@ -7562,6 +7594,16 @@ export default function NexusSerpentDemo() {
           specialTimer: 7.0,
           aggression: 0.8
         };
+      case "anti_kinetrix":
+        return { attackType: "triple_dart", attackCooldown: 3.4, attackTimer: 2.2, attackRange: 420, specialCooldown: 6, specialTimer: 6, aggression: 0.85 };
+      case "anti_magne":
+        return { attackType: "gravity_pull", attackCooldown: 5.6, attackTimer: 2.6, attackRange: 400, specialCooldown: 8, specialTimer: 8, aggression: 0.6 };
+      case "anti_h2nova":
+        return { attackType: "nova_ring", attackCooldown: 5.2, attackTimer: 3, attackRange: 460, specialCooldown: 8, specialTimer: 8, aggression: 0.6 };
+      case "anti_aton":
+        return { attackType: "mine_layer", attackCooldown: 4.6, attackTimer: 2.4, attackRange: 520, specialCooldown: 8, specialTimer: 8, aggression: 0.5 };
+      case "anti_quantum":
+        return { attackType: "phase_shift", attackCooldown: 6.4, attackTimer: 3, attackRange: 620, specialCooldown: 9, specialTimer: 9, aggression: 0.9 };
       default:
         return {
           attackType: "dark_lance",
@@ -7583,10 +7625,9 @@ export default function NexusSerpentDemo() {
     const isAlpha = options?.isAlpha ?? false;
     const isMinor = options?.isMinor ?? false;
 
-    const available: AntiEnergyId[] =
-      timeAlive < 90
-        ? ["anti_foton", "anti_hydro"]
-        : ["anti_foton", "anti_hydro", "anti_aero", "anti_termo"];
+    // RV-17: las nueve anti-energías, una más cada 30 s. La recién llegada sale con más frecuencia.
+    const available: AntiEnergyId[] = antiPool(timeAlive);
+    available.push(available[available.length - 1]);
 
     let antiEnergy = available[Math.floor(Math.random() * available.length)];
     if (survival.activeBlackoutEvent?.type === "eclipse_field") {
@@ -7597,16 +7638,10 @@ export default function NexusSerpentDemo() {
     const spawn = getSafeSurvivalAntiSerpentSpawnPosition();
 
     let lengthLevel =
-      timeAlive < 90 ? 1 :
-      timeAlive < 180 ? 2 :
-      3;
-
-    if (timeAlive >= 120) {
-      lengthLevel = Math.min(4, lengthLevel + 1);
-    }
+      rivalMix(timeAlive, Math.random());
 
     if (isAlpha) {
-      lengthLevel = Math.min(6, lengthLevel + 2);
+      lengthLevel = Math.min(9, lengthLevel + 2);
     } else if (isMinor) {
       lengthLevel = 1;
     }
@@ -7632,7 +7667,7 @@ export default function NexusSerpentDemo() {
     }
 
     const serpent: SurvivalAntiSerpent = {
-      id: `anti_serpent_${antiEnergy}_${isAlpha ? 'alpha_' : ''}${Date.now()}`,
+      id: `anti_serpent_${antiEnergy}_${isAlpha ? 'alpha_' : ''}${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       antiEnergy,
       x: spawn.x,
       y: spawn.y,
@@ -7663,7 +7698,7 @@ export default function NexusSerpentDemo() {
 
     if (isAlpha) {
       showSurvivalBanner(
-        "ALPHA DETECTADO",
+        "ALFA DETECTADA",
         `Cazador supremo ${registry.label} ha entrado en la arena`
       );
       triggerAudioSign('soft_orbi_pulse', 'blackout');
@@ -7760,12 +7795,12 @@ export default function NexusSerpentDemo() {
         duration: 22,
       },
       eclipse_field: {
-        label: "ECLIPSE FIELD",
+        label: "ECLIPSE",
         description: "La luz vital se reduce. Anti-Fotón intensifica sus ataques.",
         duration: 24,
       },
       stasis_flood: {
-        label: "STASIS FLOOD",
+        label: "MAREA DE ESTASIS",
         description: "Zonas de estasis Anti-Hydro contaminan la arena.",
         duration: 22,
       },
@@ -7775,12 +7810,12 @@ export default function NexusSerpentDemo() {
         duration: 20,
       },
       entropy_storm: {
-        label: "ENTROPY STORM",
+        label: "TORMENTA DE ENTROPÍA",
         description: "Campos de entropía térmica corrompen el flujo vital.",
         duration: 22,
       },
       anti_serpent_alpha: {
-        label: "ANTI-SERPENT ALPHA",
+        label: "ANTI-SERPIENTE ALFA",
         description: "Una anti-serpiente evolucionada entra en la arena.",
         duration: 35,
       },
@@ -7941,6 +7976,7 @@ export default function NexusSerpentDemo() {
       const alphaId = (event as any).alphaId;
       const alphaSerpent = survival.antiSerpents.find(s => s.id === alphaId);
       if (alphaSerpent && !alphaSerpent.alive) {
+        (event as any).alphaDown = true;
         completeSurvivalBlackoutEvent(event);
         return;
       }
@@ -7971,7 +8007,7 @@ export default function NexusSerpentDemo() {
           id: `alpha_retreat_${Date.now()}`,
           x: alphaSerpent.x,
           y: alphaSerpent.y,
-          text: "ALPHA RETIRADO",
+          text: "LA ALFA SE RETIRA",
           color: '#94a3b8',
           size: 11,
           vx: 0,
@@ -7982,11 +8018,13 @@ export default function NexusSerpentDemo() {
       }
     }
 
-    rewardSurvivalBlackoutEvent(event);
+    // RV-17: el premio de la Alfa es por vencerla, no por esperar a que se vaya.
+    const alphaFled = event.type === "anti_serpent_alpha" && !(event as any).alphaDown;
+    if (!alphaFled) rewardSurvivalBlackoutEvent(event);
 
     showSurvivalBanner(
-      "EVENTO SUPERADO",
-      `${event.label} estabilizado`
+      alphaFled ? "LA ALFA SE RETIRÓ" : "EVENTO SUPERADO",
+      alphaFled ? "Volverá más fuerte" : `${event.label} estabilizado`
     );
 
     triggerAudioSign("reset", "evolve");
@@ -8053,14 +8091,25 @@ export default function NexusSerpentDemo() {
     }
 
     survival.antiSerpents =
-      survival.antiSerpents.filter(s => s.alive || s.hp > -999);
+      survival.antiSerpents.filter(s => s.alive || (s.fallenFrames = (s.fallenFrames ?? 0) + dt) < 90);
   }
 
+  /** Coraza de H2Nova: absorbe un golpe y vuelve a cargarse. */
+  const survivalShield = (): boolean => {
+    const core = stateRef.current, d = core.survival?.director, level = relicLevel(d, 'h2nova');
+    if (!d || !level || d.shieldWait > 0) return false;
+    d.shieldWait = shieldRecharge(level); combatSfx.shield();
+    triggerBurstSparks(core.player.x, core.player.y, '#ffd9b0', 'COLLECT_SHOCKWAVE', 14);
+    core.floatingTexts.push({ id: 'shield_' + Math.random(), x: core.player.x, y: core.player.y - 52, text: 'CORAZA', color: '#ffd9b0', life: 1.2, size: 19 });
+    return true;
+  };
   const damagePlayerSurvival = (amount: number, reason: string) => {
     const core = stateRef.current;
     const p = core.player;
     if (!p) return;
     
+    if (amount >= 3 && survivalShield()) return;
+    amount *= hurtScale(core.survival?.elapsedTime ?? 0);
     // Save last damage reason for Post-Run summary
     if (core.survival) {
       core.survival.lastDamageReason = reason;
@@ -8168,6 +8217,46 @@ export default function NexusSerpentDemo() {
       return; // Do not trigger other attacks while telegraphing
     }
 
+    // RV-17: poderes de las cinco anti-energías nuevas. Todos avisan antes de actuar.
+    if (serpent.pullTimer && serpent.pullTimer > 0) {
+      serpent.pullTimer -= dt / 60;
+      const px = serpent.x - p.x, py = serpent.y - p.y, pd = Math.hypot(px, py) || 1;
+      if (pd < 460 && pd > 70) { p.x += px / pd * 1.9 * dt; p.y += py / pd * 1.9 * dt; }
+    }
+    if (serpent.castTimer && serpent.castTimer > 0) {
+      serpent.castTimer -= dt / 60;
+      if (serpent.castTimer > 0) return;
+      const aim = Math.atan2(p.y - serpent.y, p.x - serpent.x);
+      const dart = (a: number, speed: number, radius: number, damage: number, life: number) => core.survival.antiProjectiles.push({
+        id: `proj_${serpent.antiEnergy}_${Math.random()}`, type: 'dark_lance', antiEnergy: serpent.antiEnergy,
+        x: serpent.x, y: serpent.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, radius, damage, life, alive: true
+      });
+      if (prof.attackType === 'triple_dart') [-0.24, 0, 0.24].forEach(o => dart(aim + o, 400, 6, 5, 2));
+      if (prof.attackType === 'gravity_pull') serpent.pullTimer = 1.4;
+      if (prof.attackType === 'nova_ring') {
+        // Siempre queda un hueco: el anillo se cruza, no se aguanta.
+        const gap = Math.floor(Math.random() * 14);
+        for (let i = 0; i < 14; i++) if (i !== gap && i !== (gap + 1) % 14 && i !== (gap + 2) % 14) dart((i / 14) * Math.PI * 2, 165, 8, 6, 3);
+      }
+      if (prof.attackType === 'mine_layer') for (let i = 0; i < 3; i++) {
+        const a = p.angle + (i - 1) * 0.9, r = 170 + i * 40;
+        core.survival.antiProjectiles.push({
+          id: `mine_${Math.random()}`, type: 'entropy_burst', antiEnergy: serpent.antiEnergy, x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r,
+          vx: 0, vy: 0, radius: 13, damage: 8, life: 1.5, alive: true
+        });
+      }
+      if (prof.attackType === 'phase_shift') {
+        triggerBurstSparks(serpent.x, serpent.y, ORBI_ANTI_ENERGY_REGISTRY[serpent.antiEnergy].color, 'GRID_GLOW', 14);
+        serpent.x = Math.max(80, Math.min(core.arenaWidth - 80, p.x + Math.cos(aim) * 330));
+        serpent.y = Math.max(80, Math.min(core.arenaSize - 80, p.y + Math.sin(aim) * 330));
+        serpent.segments.forEach(q => { q.x = serpent.x; q.y = serpent.y; });
+        triggerBurstSparks(serpent.x, serpent.y, ORBI_ANTI_ENERGY_REGISTRY[serpent.antiEnergy].color, 'GRID_GLOW', 14);
+        serpent.aiState = 'charge'; serpent.aiTimer = 0; serpent.chargeTelegraphTimer = 0.8; serpent.chargeTargetX = p.x; serpent.chargeTargetY = p.y;
+      }
+      combatSfx.shot(serpent.antiEnergy.slice(5));
+      return;
+    }
+
     // Check range
     const dx = p.x - serpent.x;
     const dy = p.y - serpent.y;
@@ -8175,7 +8264,10 @@ export default function NexusSerpentDemo() {
 
     if (dist <= prof.attackRange) {
       // Determine if they should attack based on state & cooldown
-      if (prof.attackTimer <= 0) {
+      if (prof.attackTimer <= 0 && ['triple_dart', 'gravity_pull', 'nova_ring', 'mine_layer', 'phase_shift'].includes(prof.attackType)) {
+        serpent.castTimer = 0.7;
+        prof.attackTimer = prof.attackCooldown;
+      } else if (prof.attackTimer <= 0) {
         // Execute attack!
         if (serpent.antiEnergy === 'anti_foton') {
           // Anti-Foton: dark_lance (Linear sniper)
@@ -8329,8 +8421,8 @@ export default function NexusSerpentDemo() {
           const cDx = (serpent.chargeTargetX ?? p.x) - serpent.x;
           const cDy = (serpent.chargeTargetY ?? p.y) - serpent.y;
           const cDist = Math.hypot(cDx, cDy) || 1;
-          serpent.vx = (cDx / cDist) * (serpent.speed * 1.8);
-          serpent.vy = (cDy / cDist) * (serpent.speed * 1.8);
+          serpent.vx = (cDx / cDist) * (serpent.speed * 3.6);
+          serpent.vy = (cDy / cDist) * (serpent.speed * 3.6);
           triggerAudioSign('Embestida', 'soft_launch_chime');
         }
       } else {
@@ -8356,8 +8448,9 @@ export default function NexusSerpentDemo() {
     if (!p) return;
 
     if (serpent.aiState === "charge" && serpent.chargeTelegraphTimer <= 0) {
-      serpent.x += (serpent.vx || 0) * dt * (1 / 60) * 60;
-      serpent.y += (serpent.vy || 0) * dt * (1 / 60) * 60;
+      // RV-17: vx está en px/s; antes se aplicaba por cuadro y la embestida se teletransportaba.
+      serpent.x += (serpent.vx || 0) * dt * (1 / 60);
+      serpent.y += (serpent.vy || 0) * dt * (1 / 60);
       serpent.angle = Math.atan2(serpent.vy || 0, serpent.vx || 0);
     } else if (serpent.aiState === "charge" && serpent.chargeTelegraphTimer > 0) {
       const targetX = serpent.chargeTargetX ?? p.x;
@@ -8466,7 +8559,7 @@ export default function NexusSerpentDemo() {
   const blackoutHex = (serpent: SurvivalAntiSerpent): string => rgbCss(blackoutMaterial(ORBI_ANTI_ENERGY_REGISTRY[serpent.antiEnergy].color).hot);
   /** Tu etapa contra su nivel: dos por encima y es presa. Una Alfa cuenta dos niveles más. */
   const isSmallerRival = (serpent: SurvivalAntiSerpent): boolean =>
-    evolutionOf(stateRef.current).stage >= serpent.lengthLevel + (serpent.isAlpha ? 2 : 0) + 2;
+    evolutionOf(stateRef.current).stage >= serpent.lengthLevel + (serpent.isAlpha ? 2 : 0) + 2 - relicLevel(stateRef.current.survival?.director, 'quantum');
 
   function handleSurvivalAntiSerpentCollisions(serpent: SurvivalAntiSerpent) {
     const core = stateRef.current;
@@ -8479,15 +8572,29 @@ export default function NexusSerpentDemo() {
     p.damageCooldown = Math.max(0, p.damageCooldown - 1);
 
     const theme = GUARDIAN_THEMES[core.activeGuardian];
-    const resistance = theme ? theme.resistanceModifier : 1;
+    const resistance = (theme ? theme.resistanceModifier : 1) * hurtScale(survival.elapsedTime);
 
     // RV-15: en Supervivencia manda el tamaño. Si eres mayor, la anti-serpiente es comida.
     if (serpent.alive && isSmallerRival(serpent) && Math.hypot(p.x - serpent.x, p.y - serpent.y) < serpent.radius + 32) {
       feastWorldRef.current.chomp = 1;
       celebrateFall({ isElite: serpent.isAlpha }, blackoutHex(serpent), serpent.radius * ANTI_FORM.width, serpent.segments, true);
       serpent.hp = 0;
-      p.energy = Math.min(220, p.energy + 8);
+      p.energy = Math.max(p.energy, Math.min(SURVIVAL_ENERGY_MAX, p.energy + 8));
       core.floatingTexts.push({ id: 'devour_' + Math.random(), x: serpent.x, y: serpent.y - 44, text: '¡DEVORADA!', color: '#ffe08a', life: 1.4, size: 20 });
+    }
+
+    // RV-17: una embestida lanzada que da contra tu cuerpo se estrella. Provocarla y cruzarle la cola es la mejor defensa.
+    if (serpent.hp > 0 && serpent.aiState === 'charge' && serpent.chargeTelegraphTimer <= 0 && crashPoint(serpent, p.segments) >= 0) {
+      const alpha = serpent.isAlpha === true;
+      if (alpha) serpent.hp -= serpent.maxHp * 0.35; else serpent.hp = 0;
+      serpent.aiState = 'retreat'; serpent.aiTimer = 0; serpent.chargeCooldown = 4;
+      serpent.lastHitByTailTime = survival.elapsedTime;
+      if (serpent.hp <= 0) celebrateFall({ isElite: alpha }, blackoutHex(serpent), serpent.radius * ANTI_FORM.width, serpent.segments, false);
+      p.score += 150; combatSfx.crash();
+      feastWorldRef.current.hitStop = Math.max(feastWorldRef.current.hitStop, 6);
+      core.camera.shakeTime = 12; core.camera.shakeIntensity = 6;
+      triggerBurstSparks(serpent.x, serpent.y, '#ffffff', 'EVOLUTION_EXPLOSION', 18);
+      core.floatingTexts.push({ id: 'crash_' + Math.random(), x: serpent.x, y: serpent.y - 46, text: alpha ? '¡LA ALFA SE ESTRELLÓ!' : '¡SE ESTRELLÓ!', color: '#8ff5ff', life: 1.6, size: 22 });
     }
 
     // 1. Head-to-Head collision
@@ -8496,13 +8603,14 @@ export default function NexusSerpentDemo() {
 
     if (triggerH2H && p.damageCooldown <= 0 && (!serpent.contactDamageCooldown || serpent.contactDamageCooldown <= 0)) {
       const baseDamage = 16;
-      const damageTaken = Math.round(baseDamage * resistance);
+      const damageTaken = survivalShield() ? 0 : Math.round(baseDamage * resistance);
       
       p.energy = Math.max(0, p.energy - damageTaken);
       p.score = Math.max(0, p.score - 75);
       p.damageCooldown = 60;
       p.ticksSinceLastDamage = 0;
       serpent.contactDamageCooldown = 1.2;
+      if (damageTaken) { feastWorldRef.current.feast = breakFeast(feastWorldRef.current.feast); survival.lastDamageReason = 'CHOQUE'; }
 
       const pushAngle = Math.atan2(p.y - serpent.y, p.x - serpent.x);
       p.vx += Math.cos(pushAngle) * 14;
@@ -8519,7 +8627,7 @@ export default function NexusSerpentDemo() {
         id: Math.random().toString(),
         x: p.x,
         y: p.y - 30,
-        text: `CHOQUE FRONTAL -${damageTaken} ENERGÍA`,
+        text: damageTaken ? `CHOQUE FRONTAL -${damageTaken} ENERGÍA` : 'BLOQUEADO',
         color: '#f43f5e',
         life: 1.8,
         size: 14
@@ -8532,13 +8640,15 @@ export default function NexusSerpentDemo() {
       const h2tDist = Math.hypot(tailSeg.x - serpent.x, tailSeg.y - serpent.y);
       if (h2tDist < (serpent.radius + 18) && p.damageCooldown <= 0 && (!serpent.contactDamageCooldown || serpent.contactDamageCooldown <= 0)) {
         const baseDamage = 8;
-        const damageTaken = Math.round(baseDamage * resistance);
+        const damageTaken = survivalShield() ? 0 : Math.round(baseDamage * resistance);
         
         p.energy = Math.max(0, p.energy - damageTaken);
         p.score = Math.max(0, p.score - 40);
         p.damageCooldown = 45;
         p.ticksSinceLastDamage = 0;
         serpent.contactDamageCooldown = 1.0;
+        // Muerde y se aleja: da tiempo a cruzarle el cuerpo.
+        serpent.aiState = 'retreat'; serpent.aiTimer = 0; serpent.chargeCooldown = Math.max(serpent.chargeCooldown, 1.5);
 
         core.camera.shakeTime = 8;
         core.camera.shakeIntensity = 3.5;
@@ -8548,7 +8658,7 @@ export default function NexusSerpentDemo() {
           id: Math.random().toString(),
           x: tailSeg.x,
           y: tailSeg.y - 30,
-          text: `GOLPE EN COLA -${damageTaken} ENERGÍA`,
+          text: damageTaken ? `GOLPE EN COLA -${damageTaken} ENERGÍA` : 'BLOQUEADO',
           color: '#fb923c',
           life: 1.5,
           size: 12
@@ -8563,7 +8673,7 @@ export default function NexusSerpentDemo() {
         const grazeDist = Math.hypot(p.x - sSeg.x, p.y - sSeg.y);
         if (grazeDist < (serpent.radius + 15) && p.damageCooldown <= 0 && (!serpent.contactDamageCooldown || serpent.contactDamageCooldown <= 0)) {
           const baseDamage = 3;
-          const damageTaken = Math.round(baseDamage * resistance);
+          const damageTaken = survivalShield() ? 0 : Math.round(baseDamage * resistance);
           
           p.energy = Math.max(0, p.energy - damageTaken);
           p.score = Math.max(0, p.score - 15);
@@ -8582,7 +8692,7 @@ export default function NexusSerpentDemo() {
             id: Math.random().toString(),
             x: p.x,
             y: p.y - 30,
-            text: `ROCE CORRUPTO -${damageTaken}`,
+            text: damageTaken ? `ROCE CORRUPTO -${damageTaken}` : 'BLOQUEADO',
             color: '#ef4444',
             life: 1.2,
             size: 11
@@ -8628,14 +8738,14 @@ export default function NexusSerpentDemo() {
           if (!serpent.lastHitByTailTime || (survival.elapsedTime - serpent.lastHitByTailTime) > 0.3) {
             serpent.lastHitByTailTime = survival.elapsedTime;
             
-            const evoDmg = p.evolution === 'TITAN_SERPENT' ? 30 : p.evolution === 'GUARDIAN_SERPENT' ? 22 : 15;
+            const evoDmg = Math.round((p.evolution === 'TITAN_SERPENT' ? 30 : p.evolution === 'GUARDIAN_SERPENT' ? 22 : 15) * (1 + 0.6 * relicLevel(survival.director, 'termo')));
             serpent.hp -= evoDmg;
             
             core.floatingTexts.push({
               id: Math.random().toString(),
               x: serpent.x,
               y: serpent.y - 30,
-              text: `TAIL STRIKE -${evoDmg}`,
+              text: `COLETAZO -${evoDmg}`,
               color: '#f59e0b',
               life: 1.5,
               size: 13
@@ -8656,13 +8766,20 @@ export default function NexusSerpentDemo() {
     // 6. Check if serpent is defeated
     if (serpent.hp <= 0 && serpent.alive) {
       serpent.alive = false;
+      survival.antiSerpentsDefeated = (survival.antiSerpentsDefeated ?? 0) + 1;
+      if (serpent.isAlpha) survival.alphasDefeated = (survival.alphasDefeated ?? 0) + 1;
+      const blast = relicLevel(survival.director, 'aton');
+      if (blast) {
+        triggerBurstSparks(serpent.x, serpent.y, '#ff9d3c', 'COLLECT_SHOCKWAVE', 16);
+        for (const other of survival.antiSerpents) if (other !== serpent && other.alive && Math.hypot(other.x - serpent.x, other.y - serpent.y) < 260) other.hp -= 32 * blast;
+      }
       
       triggerBurstSparks(serpent.x, serpent.y, ORBI_ANTI_ENERGY_REGISTRY[serpent.antiEnergy].color, 'GRID_GLOW', 18);
       triggerBurstSparks(serpent.x, serpent.y, '#1e1b4b', 'BLACKOUT_SMOKE', 15);
       
       triggerAudioSign('Anti-serpiente Purificada', 'nexus');
       
-      const points = 150 + serpent.lengthLevel * 50;
+      const points = Math.round((150 + serpent.lengthLevel * 50) * (1 + 0.2 * relicLevel(survival.director, 'foton')));
       p.score += points;
       
       core.floatingTexts.push({
@@ -8690,6 +8807,7 @@ export default function NexusSerpentDemo() {
           pulseSpeed: 0.04,
           glowSize: 22,
           energyValue: 10,
+          drop: 60 * 16,
           scoreValue: 25
         });
       }
@@ -9343,7 +9461,7 @@ export default function NexusSerpentDemo() {
     const p = core.player;
     if (!p) return;
     const healAmount = Math.round(100 * percent);
-    p.energy = Math.min(100, p.energy + healAmount);
+    p.energy = Math.max(p.energy, Math.min(100, p.energy + healAmount));
     
     core.floatingTexts.push({
       id: `heal_${Date.now()}_${Math.random()}`,
@@ -9377,16 +9495,18 @@ export default function NexusSerpentDemo() {
         break;
       case "alpha":
         core.player.score = (core.player.score ?? 0) + 2500;
-        healSurvivalPlayerByPercent(0.16, "ALPHA PURGADA");
+        healSurvivalPlayerByPercent(0.16, "ALFA PURGADA");
         addSurvivalGrowthSegments(1);
         break;
     }
   };
 
   const getSurvivalDeathCause = (lastDamageReason?: string): string => {
-    if (!lastDamageReason) return "BLACKOUT OVERWHELMED";
-    if (lastDamageReason === "ENTROPÍA") return "ENTROPY COLLAPSE";
-    return lastDamageReason;
+    const causes: Record<string, string> = {
+      'ENTROPÍA': 'Colapso por entropía', entropy_field: 'Campo de entropía', entropy_burst: 'Mina de entropía',
+      dark_lance: 'Lanza oscura', stasis_glob: 'Estasis', CHOQUE: 'Choque con un rival mayor'
+    };
+    return causes[lastDamageReason ?? ''] ?? lastDamageReason ?? 'El Blackout te alcanzó';
   };
 
   const handleSurvivalGameOver = () => {
@@ -9443,7 +9563,7 @@ export default function NexusSerpentDemo() {
       alphas: finalAlphas,
       threat: finalThreat,
       serpentsDefeated: survival.antiSerpentsDefeated ?? 0,
-      maxEvolution: p.evolution || 'SPARK',
+      maxEvolution: evolutionOf(core).label,
       dominantEnergy: getDominantAntiEnergy(survival.antiSerpents),
       cause: getSurvivalDeathCause(survival.lastDamageReason)
     });
@@ -9555,6 +9675,13 @@ export default function NexusSerpentDemo() {
     }
 
     drawSurvivalChargeTelegraph(ctx, serpent);
+    if (serpent.castTimer && serpent.castTimer > 0) drawCast(ctx, serpent.x, serpent.y, registry.color, serpent.castTimer, 0.7, radius * 3.2);
+    if (serpent.pullTimer && serpent.pullTimer > 0) {
+      const t = stateRef.current.vitalEnergyWind;
+      ctx.save(); ctx.strokeStyle = registry.color; ctx.lineWidth = 2.5;
+      for (let i = 0; i < 5; i++) { const k = 1 - ((t * 0.9 + i / 5) % 1); ctx.globalAlpha = (1 - k) * 0.55; ctx.beginPath(); ctx.arc(serpent.x, serpent.y, 60 + k * 390, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.restore();
+    }
 
     // ALPHA SPECIAL AURA
     if (serpent.isAlpha) {
@@ -9751,6 +9878,55 @@ export default function NexusSerpentDemo() {
     survival.hazards = survival.hazards.filter(h => h.duration > 0);
   };
 
+  /** RV-17: ofrendas, serpiente de oro, lluvia de luz y efectos de las reliquias. */
+  const updateSurvivalMoments = (dt: number) => {
+    const core = stateRef.current, survival = core.survival, p = core.player;
+    if (!survival) return;
+    const d = survival.director;
+    const moment = tickDirector(d, p, survival.elapsedTime, dt, core.arenaWidth, core.arenaSize, Math.random, dimensions.height < 560 ? 230 : 330);
+    if (moment.offered) { combatSfx.offer(); showSurvivalBanner('ELIGE UNA ENERGÍA', 'Toca una ofrenda: las otras dos se apagan'); }
+    if (moment.goldenIn) { combatSfx.gold(); showSurvivalBanner('SERPIENTE DE ORO', 'Alcánzala antes de que escape'); }
+    if (moment.rain) { combatSfx.awaken(); showSurvivalBanner('LLUVIA DE LUZ', 'Doce segundos de esencias'); }
+    if (moment.picked) {
+      const id = moment.picked, level = d.relics[id]!;
+      combatSfx.join(id);
+      triggerBurstSparks(p.x, p.y, rgbCss(energyMaterial(id).rim), 'COLLECT_SHOCKWAVE', 22);
+      core.floatingTexts.push({ id: 'relic_' + Math.random(), x: p.x, y: p.y - 58, text: `${RELICS[id].name.toUpperCase()} ${'I'.repeat(level)}`, color: rgbCss(energyMaterial(id).rim), life: 2, size: 24 });
+      p.score += 100;
+      if (!d.united && allUnited(d)) {
+        // Canon: las nueve energías unidas son GAIA, también en Supervivencia.
+        d.united = true;
+        p.pickupEvolutionEnergy = Math.max(p.pickupEvolutionEnergy ?? 0, 165);
+        core.camera.shakeTime = 30; core.camera.shakeIntensity = 8;
+        showSurvivalBanner('GAIA', 'Las nueve energías son una');
+      }
+    }
+    if (moment.caught) {
+      combatSfx.gold(); feastWorldRef.current.hitStop = 8; feastWorldRef.current.chomp = 1;
+      p.score += 1500; p.energy = Math.max(p.energy, Math.min(SURVIVAL_ENERGY_MAX, p.energy + 40)); p.pickupEvolutionEnergy = (p.pickupEvolutionEnergy ?? 0) + 12;
+      addSurvivalGrowthSegments(4);
+      triggerBurstSparks(p.x, p.y, '#ffd766', 'EVOLUTION_EXPLOSION', 40);
+      core.floatingTexts.push({ id: 'gold_' + Math.random(), x: p.x, y: p.y - 60, text: '¡ORO! +1500', color: '#ffd766', life: 2.2, size: 28 });
+    }
+    if (d.rain > 0 && core.orbs.length < 130 && Math.random() < 0.16 * dt) {
+      const a = Math.random() * Math.PI * 2, r = 160 + Math.random() * 560;
+      core.orbs.push({
+        id: Math.random().toString(36).slice(2, 9), type: Math.random() < 0.2 ? 'NEXUS' : 'SOLAR', radius: 8, pulsePhase: 0, pulseSpeed: 0.05, glowSize: 24, energyValue: 6, scoreValue: 20, drop: 60 * 14,
+        x: Math.max(80, Math.min(core.arenaWidth - 80, p.x + Math.cos(a) * r)), y: Math.max(80, Math.min(core.arenaSize - 80, p.y + Math.sin(a) * r))
+      });
+    }
+    const spring = relicLevel(d, 'hydro');
+    if (spring && p.energy < 120) p.energy = Math.min(120, p.energy + spring * 0.7 * dt / 60);
+    // El imán del minuto se anunciaba pero no hacía nada.
+    survival.magnetBoostTimer = Math.max(0, (survival.magnetBoostTimer ?? 0) - dt / 60);
+    const magnet = relicLevel(d, 'magne'), reach = Math.max(magnet ? 150 + magnet * 80 : 0, survival.magnetBoostTimer > 0 ? 460 : 0);
+    if (reach) for (const o of core.orbs) {
+      if (o.type === 'BLACKOUT') continue;
+      const dist = Math.hypot(p.x - o.x, p.y - o.y);
+      if (dist < reach && dist > 1) { o.x += (p.x - o.x) / dist * 6 * dt; o.y += (p.y - o.y) / dist * 6 * dt; }
+    }
+  };
+
   const updateSurvivalMode = (dt: number) => {
     feastWorldRef.current.feast = tickFeast(feastWorldRef.current.feast, dt);
     const core = stateRef.current;
@@ -9773,6 +9949,7 @@ export default function NexusSerpentDemo() {
       survival.activeSymphony = 'Eco de la Red Vital';
     }
 
+    updateSurvivalMoments(dt);
     maybeSpawnSurvivalAntiSerpent(dt);
     updateSurvivalAntiSerpents(dt);
     updateSurvivalProjectiles(dt);
@@ -14202,6 +14379,13 @@ export default function NexusSerpentDemo() {
       triggerBurstSparks(target.x, target.y, '#ffffff', 'TAIL_SPARK', 4);
     });
     dailyFramesRef.current += dt;
+    // Velocidad real de cada rival, medida: la usan los núcleos para anticipar.
+    for (const e of run.enemies as any[]) {
+      if (e.seenX !== undefined && dt > 0 && Math.hypot(e.x - e.seenX, e.y - e.seenY) < 40 * dt) {
+        e.seenVx = (e.seenVx ?? 0) * 0.8 + ((e.x - e.seenX) / dt) * 0.2; e.seenVy = (e.seenVy ?? 0) * 0.8 + ((e.y - e.seenY) / dt) * 0.2;
+      }
+      e.seenX = e.x; e.seenY = e.y;
+    }
     const law = currentLaw();
     if (law?.id === 'eco') {
       world.trail.unshift({ x: p.x, y: p.y });
@@ -14917,8 +15101,10 @@ export default function NexusSerpentDemo() {
         const nearestEnemy = selectNearestAssaultTarget(seg, targets, maxRange);
         if (nearestEnemy) {
           mod.lastFireTime = 0;
-          const dx = nearestEnemy.x - seg.x;
-          const dy = nearestEnemy.y - seg.y;
+          const lead = interceptPoint(seg, nearestEnemy, { x: nearestEnemy.seenVx ?? 0, y: nearestEnemy.seenVy ?? 0 },
+            mod.projectileSpeed, aimSkill(core.assaultRun.roomClearDuration ?? 0));
+          const dx = lead.x - seg.x;
+          const dy = lead.y - seg.y;
           const dist = Math.hypot(dx, dy);
           if (dist > 0) {
             let pvx = (dx / dist) * mod.projectileSpeed;
@@ -14929,7 +15115,7 @@ export default function NexusSerpentDemo() {
               pvy *= 1.08;
             }
 
-            triggerAudioSign('Carga solar absorbida', 'solar');
+            combatSfx.shot(mod.element);
 
             const palette = getOrbiCorePalette(mod.element);
             const color = palette.projectile;
@@ -16529,6 +16715,7 @@ export default function NexusSerpentDemo() {
           targetSpeed *= (hasGift(core.vitalNet, 'aero') ? 1.12 : 1) * (1 + (VEIN_SPEED - 1) * core.vitalNet.riding);
         }
         if (dailyRef.current) targetSpeed *= dailyRef.current.rule.speed;
+        if (core.gameMode === 'infinite') targetSpeed *= 1 + 0.06 * relicLevel(core.survival?.director, 'aero');
         p.speed = p.speed * 0.88 + targetSpeed * 0.12;
 
         const assaultStatus = (core.gameMode === 'nexus_assault' && core.assaultRun) 
@@ -17033,7 +17220,7 @@ export default function NexusSerpentDemo() {
                 1.0 + (core.consecutiveCollects - 1) * COMBO_CONFIG.pointMultiplierStep
               );
 
-              const finalPoints = Math.round(orb.scoreValue * multiplier * (hasGift(core.vitalNet, 'foton') ? 1.25 : 1));
+              const finalPoints = Math.round(orb.scoreValue * multiplier * (hasGift(core.vitalNet, 'foton') ? 1.25 : 1) * (1 + 0.2 * relicLevel(core.survival?.director, 'foton')));
               p.score += finalPoints;
 
               let energyAwarded = 0;
@@ -17071,8 +17258,10 @@ export default function NexusSerpentDemo() {
                 const solarBonus = (orb.type === 'SOLAR' && core.activeGuardian === 'FOTON') ? 1.15 : 1.0;
                 energyAwarded = Math.round(orb.energyValue * theme.energyModifier * solarBonus);
                 const prevEnergy = p.pickupEvolutionEnergy || 0;
-                p.pickupEvolutionEnergy = prevEnergy + energyAwarded;
-                p.energy = Math.min(220, p.energy + energyAwarded);
+                p.pickupEvolutionEnergy = prevEnergy + (core.gameMode === 'infinite' ? growthFrom(orb.type) : energyAwarded);
+                p.energy = core.gameMode === 'infinite'
+                  ? Math.max(p.energy, Math.min(SURVIVAL_ENERGY_MAX, p.energy + energyAwarded * healScale(core.survival?.elapsedTime ?? 0)))
+                  : Math.min(220, p.energy + energyAwarded);
               }
               
               // Increment segments target lengths
@@ -17143,11 +17332,14 @@ export default function NexusSerpentDemo() {
             // Relocate orb
             if (core.gameMode === 'nexus_assault') {
               orb.collected = true;
+            } else if (orb.drop !== undefined) {
+              orb.drop = 0; orb.x = orb.y = -9999;
             } else {
-              orb.x = 120 + Math.random() * (size - 240);
+              // RV-17: el mapa es panorámico; usar `size` dejaba vacía la mitad derecha con el paso del tiempo.
+              orb.x = 120 + Math.random() * (worldWidth - 240);
               orb.y = 120 + Math.random() * (size - 240);
               while (Math.hypot(orb.x - p.x, orb.y - p.y) < 320) {
-                orb.x = 120 + Math.random() * (size - 240);
+                orb.x = 120 + Math.random() * (worldWidth - 240);
                 orb.y = 120 + Math.random() * (size - 240);
               }
             }
@@ -17407,6 +17599,7 @@ export default function NexusSerpentDemo() {
                   id: Math.random().toString(),
                   x: orbX,
                   y: orbY,
+                  drop: 60 * 40,
                   type: 'BLACKOUT',
                   radius: 8,
                   pulsePhase: Math.random() * Math.PI,
@@ -17527,6 +17720,10 @@ export default function NexusSerpentDemo() {
             }
           }
         }
+
+        // RV-17: los orbes temporales se apagan. Antes se sumaban para siempre: 62 al inicio, 379 a los cinco minutos.
+        for (const o of core.orbs) if (o.drop !== undefined) o.drop -= dt;
+        core.orbs = core.orbs.filter(o => o.drop === undefined || o.drop > 0);
 
         // Decay temporary obstacles
         core.obstacles.forEach((obs) => {
@@ -17687,6 +17884,17 @@ export default function NexusSerpentDemo() {
         if (core.gameMode !== 'nexus_assault') {
           updateObjectives(dt);
         }
+        // RV-17: sin energía la partida termina, venga de donde venga el golpe. Antes solo mataban muros y fragmentos.
+        if ((core.gameMode === 'demo' || core.gameMode === 'infinite') && core.gameState === 'PLAYING' && p.energy <= 0 && !core.victoryTriggered) {
+          core.gameState = 'GAMEOVER';
+          setGameState('GAMEOVER');
+          triggerAudioSign('Red vital purgada', 'reset');
+          const prevHighScore = parseInt(safeGetLocalStorage('orbi_high_score') ?? '0', 10) || 0;
+          if (p.score > prevHighScore) {
+            safeSetLocalStorage('orbi_high_score', p.score.toString());
+            setStats(prev => ({ ...prev, highScore: p.score }));
+          }
+        }
       }
       } catch (error) {
         // RV-13: un fallo de simulación no debe impedir dibujar el estado actual.
@@ -17811,6 +18019,7 @@ export default function NexusSerpentDemo() {
           if (core.gameMode === 'infinite') {
             drawBlackoutEventVisuals(ctx, dt);
             drawFeastWorld(ctx, dt);
+            if (core.survival) drawDirector(ctx, core.survival.director, core.vitalEnergyWind, core.lowEffectsMode === true);
             drawSurvivalProjectilesAndHazards(ctx);
             drawSurvivalAntiSerpents(ctx);
           }
@@ -17840,6 +18049,11 @@ export default function NexusSerpentDemo() {
           ctx.scale(dpr, dpr);
           if (currentLaw()?.id === 'memoria') drawMemoryFilter(ctx, dimensions.width, dimensions.height);
           drawOffscreenThreats(ctx);
+          if (core.gameMode === 'infinite' && core.survival) {
+            const seen = getViewportCamera();
+            drawGoldenCompass(ctx, core.survival.director, seen.centerX, seen.centerY, seen.zoom, dimensions.width, dimensions.height, core.vitalEnergyWind);
+            drawRelics(ctx, core.survival.director, dimensions.width, dimensions.height, core.vitalEnergyWind);
+          }
           if (core.vitalNet) {
             const seen = getViewportCamera();
             drawNodeCompass(ctx, core.vitalNet, { centerX: seen.centerX, centerY: seen.centerY, width: seen.viewW / seen.zoom, height: seen.viewH / seen.zoom },
@@ -18770,13 +18984,16 @@ export default function NexusSerpentDemo() {
       ctx.save();
       // Draw health bar and label above head
       const head = serpent.segments[0];
-      const labelY = head.y - 24 - (serpent.lengthLevel * 2);
+      const labelY = head.y - serpent.radius * 1.9 - 16;
       
       // Label text
-      ctx.font = serpent.isAlpha ? 'bold 11px JetBrains Mono, monospace' : 'bold 8.5px JetBrains Mono, monospace';
+      ctx.font = serpent.isAlpha ? '800 15px Inter, sans-serif' : '700 13px Inter, sans-serif';
+      ctx.shadowColor = '#000'; ctx.shadowBlur = 5;
       ctx.textAlign = 'center';
-      ctx.fillStyle = serpent.isAlpha ? '#f43f5e' : color;
-      ctx.fillText(serpent.isAlpha ? `ALPHA ${reg.label}` : reg.label, head.x, labelY);
+      ctx.fillStyle = serpent.isAlpha ? '#ffb3c0' : '#f1ecff';
+      // El nivel se lee junto al nombre: dos por debajo de tu etapa y es presa.
+      ctx.fillText(`${serpent.isAlpha ? 'ALFA ' : ''}${reg.label} · E${serpent.lengthLevel}`, head.x, labelY);
+      ctx.shadowBlur = 0;
       
       // Health bar background
       const barW = serpent.isAlpha ? 52 : 34;
@@ -19004,7 +19221,11 @@ export default function NexusSerpentDemo() {
       });
       triggerAudioSign('Evolución ' + evolution.shortLabel, 'evolve');
     }
-    if (p.drawnStage !== evolution.stage && core.gameState === 'PLAYING') recoverMemory(evolution.stage);
+    if (p.drawnStage !== evolution.stage && core.gameState === 'PLAYING') {
+      const joined = core.gameMode === 'nexus_assault' && p.drawnStage !== undefined ? core.assaultRun?.modules[core.assaultRun.modules.length - 1]?.element : undefined;
+      if (joined) combatSfx.join(joined);
+      recoverMemory(evolution.stage);
+    }
     p.drawnStage = evolution.stage;
     p.bodyScale = p.bodyScale === undefined ? anatomy.halfWidth : p.bodyScale + (anatomy.halfWidth - p.bodyScale) * 0.06;
     const flash = p.evolveFlash ?? 0;
@@ -19694,9 +19915,9 @@ export default function NexusSerpentDemo() {
           {tutorialEnabled && gameMode !== 'vital_flow' && gameMode !== 'demo' && !cinematicActive && activeTutorialStep && TUTORIAL_STEPS_CONFIG[activeTutorialStep] && (
             <div 
               className="absolute left-1/2 transform -translate-x-1/2 z-40 pointer-events-auto w-full max-w-md px-4 animate-fade-in"
-              style={{
-                top: viewport.deviceProfile === 'mobile' ? 'calc(env(safe-area-inset-top, 0px) + 72px)' : '112px',
-              }}
+              style={dimensions.height < 560
+                ? { bottom: 8, maxWidth: 400 } // En pantallas bajas va entre los controles: arriba tapaba a la serpiente.
+                : { top: viewport.deviceProfile === 'mobile' ? 'calc(env(safe-area-inset-top, 0px) + 72px)' : '112px' }}
             >
               <div className="bg-[#030712]/92 border border-cyan-400/40 p-3 sm:p-4 rounded-xl shadow-[0_0_30px_rgba(34,211,238,0.15)] flex flex-col gap-2 sm:gap-2.5 backdrop-blur-md">
                 <div className="flex items-center justify-between gap-4 pb-1.5 border-b border-white/5 border-dashed">
@@ -19727,7 +19948,7 @@ export default function NexusSerpentDemo() {
                 <p className="text-[10.5px] sm:text-[11.5px] font-sans text-slate-200 leading-relaxed text-left">
                   {TUTORIAL_STEPS_CONFIG[activeTutorialStep].message}
                 </p>
-                <div className="flex items-center justify-between font-mono text-[8px] sm:text-[8.5px] text-slate-400 tracking-wider">
+                <div className={`${dimensions.height < 560 ? 'hidden' : 'flex'} items-center justify-between font-mono text-[8px] sm:text-[8.5px] text-slate-400 tracking-wider`}>
                   <span>✓ CUMPLE LA CONDICIÓN PARA CONTINUAR</span>
                   <span>{completedTutorialSteps.length}/9 COMPLETO</span>
                 </div>
@@ -19872,14 +20093,14 @@ export default function NexusSerpentDemo() {
 
       {/* Sliding Objective Completed Toast/Banner */}
       {completedBanner && (
-        <div className={`absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in ${gameMode === "demo" ? (dimensions.height < 560 ? "top-14" : "bottom-[25%]") : "top-24"}`}>
+        <div className={`absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in ${gameMode === "demo" || gameMode === "infinite" ? (dimensions.height < 560 ? "top-14" : gameMode === "infinite" ? "bottom-[12%]" : "bottom-[25%]") : "top-24"}`}>
           <div className="bg-slate-950/95 border-2 border-[#fbbf24] p-3 rounded-xl shadow-[0_0_25px_rgba(251,191,36,0.35)] flex items-center gap-3 backdrop-blur-md">
             <div className="w-8 h-8 rounded-full bg-yellow-950/50 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-bounce shrink-0 shadow-[0_0_10px_rgba(251,191,36,0.2)]">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="flex flex-col text-left">
               <span className="font-mono text-[8px] font-black text-[#fbbf24] tracking-widest uppercase">
-                OBJETIVO COMPLETADO
+                {gameMode === 'infinite' ? 'SUPERVIVENCIA' : 'OBJETIVO COMPLETADO'}
               </span>
               <span className="font-display font-bold text-xs text-slate-100 tracking-wide mt-0.5">
                 {completedBanner.label}
@@ -20013,7 +20234,7 @@ export default function NexusSerpentDemo() {
                     SUPERVIVENCIA NEXUS
                   </h3>
                   <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
-                    Sobrevive el mayor tiempo posible mientras la amenaza Blackout escala sin límite.
+                    Elige energías, haz que tus rivales se estrellen contra tu cuerpo y devora a los menores.
                   </p>
                   <div className="border-t border-white/5 pt-2.5 mb-4">
                     <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
@@ -20143,6 +20364,13 @@ export default function NexusSerpentDemo() {
                 )}
               </button>
 
+              <button
+                onClick={() => { safeSetLocalStorage('orbi_music', musicEnabled ? 'off' : 'on'); setMusicEnabled(!musicEnabled); }}
+                aria-pressed={musicEnabled}
+                className={`flex items-center gap-1.5 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg font-semibold uppercase text-[9px] tracking-wider ${musicEnabled ? 'text-cyan-300 bg-cyan-950/20' : 'text-slate-500 bg-[#090d22]/30'}`}
+              >
+                <Music className="w-3.5 h-3.5" /> MÚSICA: {musicEnabled ? 'ON' : 'OFF'}
+              </button>
               <button
                 onClick={() => setShowCodex(true)}
                 className="flex items-center gap-1.5 hover:text-amber-200 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-amber-400/30 rounded-lg text-amber-300 bg-amber-950/25 hover:bg-amber-950/50 font-semibold uppercase text-[9px] tracking-wider"
@@ -20978,7 +21206,7 @@ export default function NexusSerpentDemo() {
                   </div>
                   <div className="bg-slate-900/40 p-2 rounded border border-white/5 flex flex-col justify-center">
                     <span className="text-rose-400 font-black text-sm">{survivalSummary.alphas}</span>
-                    <span className="text-[7.5px] text-slate-500 uppercase mt-0.5">ALPHAS DESTRUIDAS</span>
+                    <span className="text-[7.5px] text-slate-500 uppercase mt-0.5">ALFAS DESTRUIDAS</span>
                   </div>
                   <div className="bg-slate-900/40 p-2 rounded border border-white/5 flex flex-col justify-center">
                     <span className="text-purple-400 font-black text-sm">{survivalSummary.events}</span>

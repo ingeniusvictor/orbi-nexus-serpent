@@ -61,6 +61,8 @@ jobs:
         run: bun run qa:rv15
       - name: Validate RV-16 living network and daily challenge
         run: bun run qa:rv16
+      - name: Validate RV-17 survival moments and voices
+        run: bun run qa:rv17
       - name: Build web application
         run: bun run build
       - name: Upload build artifact

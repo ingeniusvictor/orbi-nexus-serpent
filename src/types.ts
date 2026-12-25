@@ -44,6 +44,8 @@ export interface EnergyOrb {
   magnetized?: boolean;
   lifetime?: number;
   maxLifetime?: number;
+  /** RV-17: orbe temporal (botín, lluvia u oleada). Cuadros que le quedan; no reaparece al recogerlo. */
+  drop?: number;
 }
 
 export interface BlackoutFragment {
@@ -549,7 +551,7 @@ export interface Vector2 {
 }
 
 export interface SurvivalAntiCombatProfile {
-  attackType: "dark_lance" | "stasis_glob" | "vacuum_dash" | "entropy_burst";
+  attackType: "dark_lance" | "stasis_glob" | "vacuum_dash" | "entropy_burst" | "gravity_pull" | "triple_dart" | "nova_ring" | "mine_layer" | "phase_shift";
   attackCooldown: number;
   attackTimer: number;
   attackRange: number;
@@ -591,6 +593,10 @@ export interface SurvivalAntiSerpent {
   attackTelegraphTimer?: number;
   attackTelegraphX?: number;
   attackTelegraphY?: number;
+  /** RV-17: preparación visible de los poderes nuevos y arrastre de Anti-Magne. */
+  castTimer?: number;
+  pullTimer?: number;
+  fallenFrames?: number;
 }
 
 export type SurvivalAntiProjectileType =

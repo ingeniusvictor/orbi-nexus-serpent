@@ -14,6 +14,8 @@ export type VitalNet = {
 export const NODE_REACH = 170;
 export const VEIN_REACH = 48;
 export const VEIN_SPEED = 1.35;
+/** Con la red despierta, GAIA recibe del Centinela algo más de la mitad del daño. */
+export const GAIA_GUARD = 0.6;
 
 export const GIFTS: Record<EnergyId, { name: string; gift: string }> = {
   foton: { name: 'FOTON', gift: 'Las esencias dan 25 % más puntos' },

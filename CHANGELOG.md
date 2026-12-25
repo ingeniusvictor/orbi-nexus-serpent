@@ -6,6 +6,16 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-17 — Voces de las energías, música viva y Supervivencia con decisiones (2026-12-25)
+
+- **Añadido:** una voz sintetizada por energía y música generativa: cada energía reunida suma su nota y el peligro suma percusión. Interruptor propio de música en el menú.
+- **Añadido (Supervivencia):** ofrendas (eliges una de tres reliquias sin pausar), serpiente de oro, lluvia de luz, rivales que se estrellan contra tu cuerpo y las nueve anti-energías (antes cuatro). Las nueve reliquias unidas son GAIA.
+- **Corregido (Supervivencia):** los rivales no podían derrotarte; la embestida se teletransportaba (hasta 302 px por cuadro); los orbes se acumulaban sin límite (62 → 379); los recogidos reaparecían solo en la mitad izquierda; el «magnetismo vital» no hacía nada; la «reparación» podía quitar energía; el premio de la Alfa se daba aunque huyera; el resumen siempre decía 0 rivales; se saltaban etapas de evolución.
+- **Corregido (Assault):** una sala podía alargarse sin fin si el último rival giraba al ritmo del jugador. Los núcleos anticipan el movimiento a partir de los 10 s de sala.
+- **Corregido (Red Vital):** quedarse sin energía ahora termina la partida sea cual sea el golpe; la serpiente ya no retrocede de etapa tras encender un nodo; GAIA resiste 40 % del daño del Centinela.
+- **Rendimiento:** cada disparo ya no provoca un redibujado de la interfaz.
+- **Pruebas:** `npm run qa:rv17`. Detalle en `docs/RV17_VOCES_Y_SUPERVIVENCIA.md`. **Pendiente:** escuchar la mezcla, dificultad con jugadores, teléfono real y FPS con GPU.
+
 ### RV-16 — La Red Vital vive y desafío diario (2026-12-24)
 
 - **Corregido (grave):** Red Vital no se podía ganar. El Centinela exigía dos zonas purificadas *presentes*, pero se borran al purificarse. Prueba previa: 16 zonas en 324 s y ningún Centinela.

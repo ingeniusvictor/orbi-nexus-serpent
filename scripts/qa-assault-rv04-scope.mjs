@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const src=readFileSync(new URL('../src/components/NexusSerpentDemo.tsx',import.meta.url),'utf8');
-const css=readFileSync(new URL('../src/index.css',import.meta.url),'utf8');
+const hangar=readFileSync(new URL('../src/components/shell/Hangar.tsx',import.meta.url),'utf8');
+const css=readFileSync(new URL('../src/shell.css',import.meta.url),'utf8');
 const preview=readFileSync(new URL('../src/gameplay/assault/resonancePreview.ts',import.meta.url),'utf8');
 const checks=[
- ['nine-guardian compact selector',src.includes('orbi-guardian-choose-compact') && src.includes('Object.values(GUARDIAN_THEMES).map(theme =>')],
- ['cards small and navigable',css.includes('.orbi-guardian-choose-compact .orbi-guardian-choice')&&css.includes('min-height: 43px')],
- ['new energy theme colors',css.includes('.orbi-guardian-kinetrix')&&css.includes('.orbi-guardian-h2nova')&&css.includes('.orbi-guardian-quantum')],
+ ['nine-guardian compact selector',src.includes('<Hangar') && hangar.includes('Object.values(themes).map(x =>')],
+ ['cards small and navigable',css.includes('.hangar-pick{')&&/hangar-pick button\{min-height:60px/.test(css)],
+ ['new energy theme colors',['KINETRIX','H2NOVA','QUANTUM'].every(k=>src.includes("id: '"+k+"'"))],
  ['independent mounted core targeting',src.includes('selectNearestAssaultTarget(seg, targets, maxRange)')],
  ['damage only when closed',src.includes('if (outcome.closedNow && outcome.state.active)')],
  ['no duplicate cerco damage per frame',src.includes("source: 'resonance_loop'")],

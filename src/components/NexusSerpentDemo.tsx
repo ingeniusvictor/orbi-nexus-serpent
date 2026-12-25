@@ -33,8 +33,14 @@ import {
   Lock,
   Skull
 } from 'lucide-react';
-import { EnergyCoreIcon, GuardianSerpentCanvas, MenuSerpents } from './SerpentCanvas';
-import { GUARDIAN_SIGILS } from './GuardianShowcaseArt';
+import { Home, type Toggle } from './shell/Home';
+import { Hangar } from './shell/Hangar';
+import { EndScreen, type Fact } from './shell/EndScreen';
+import { BossBar, CoachLine, GameHud, ModeIntro, RoomTitle, Toast } from './shell/InGame';
+import { Cards } from './shell/Cards';
+import { plain, say } from './shell/voice';
+import type { PlayMode } from './shell/modes';
+import { LESSON_SECONDS, learnedNow, nextLesson, parseLearned, type CoachFacts } from '../gameplay/coach';
 import { selectNearestAssaultTarget, interceptPoint, aimSkill } from '../gameplay/assault/targeting';
 import { calculateResonanceHits } from '../gameplay/assault/resonanceCombat';
 import { rollAssaultRarity } from '../gameplay/assault/rarity';
@@ -55,8 +61,7 @@ import { drawCast, drawDirector, drawGoldenCompass, drawRelics } from '../gamepl
 import { DAILY_KEY, DAILY_ROOMS, dailyFor, dayKey, parseDailyLog, recordDaily, withSeed, type Daily, type DailyResult } from '../gameplay/daily';
 import { chooseAttack, createNet, GAIA_GUARD, hasGift, litCount, resolveAttack, tickNet, VEIN_SPEED, nextAttackIn, NODE_REACH, type VitalNet, type VitalNode } from '../gameplay/redVital';
 import { drawNetwork, drawNetworkHud, drawNodeCompass } from '../gameplay/render/network';
-import { DailyResultPanel, DailyStrip } from './DailyChallenge';
-import { PhoneHud } from './PhoneHud';
+import { DailyResultPanel } from './DailyChallenge';
 import { PauseMenu } from './PauseMenu';
 import { canFullscreen, dragStick, haptics, keepAwake, phoneMode, phoneZoom, swipeDirection, toggleFullscreen } from '../platform/phone';
 import { drawDarkness, drawLanterns, drawReflections, drawStick } from '../gameplay/render/universe';
@@ -77,7 +82,6 @@ import { offscreenMarkers, shakeOffset, tileStar } from '../gameplay/render/view
 import { validateAssaultVisual, repairAssaultEnemyPositions, resolveAssaultCamera, shouldUseSerpentBossSilhouette } from '../gameplay/assault/visualContinuity';
 import { eligibleAdvancedMutations, calculateAdvancedMutationImpact } from '../gameplay/assault/advancedMutations';
 import { FUSION_RECIPES, eligibleFusionRecipes, fusionImpactMultiplier } from '../gameplay/assault/fusionRecipes';
-import { ORBI_PRISMAS, ORBI_ASSAULT_RECONNECTION_OFFER, formatOrbiPrismas } from '../economy/orbiEconomy';
 import { ASSAULT_RECONNECT_POLICY, canUseFreeAssaultRevive, computeAssaultRevivalHp, getAssaultReviveOffer, tickAssaultReviveShield } from '../gameplay/assault/assaultRevive';
 import {
   ASSAULT_RESONANCE_PREVIEW_ENABLED,
@@ -757,79 +761,6 @@ const PERFORMANCE_PROFILE = {
 };
 
 const DEBUG_PERFORMANCE = false;
-
-// REBOOT 1.0 — VERSIONADO OFICIAL (Parte 1)
-const ORBI_NEXUS_RELEASE = {
-  appName: "ORBI NEXUS SERPENT",
-  version: "v1.4.0-web-demo-candidate",
-  codename: "Frozen Demo Candidate / Local Sandbox / Non-Commercial Public Demo",
-  buildLabel: "MÓDULO 7A — WEB DEMO FREEZE",
-  status: "v1.4.0-web-demo-candidate",
-  releaseDate: "2026",
-};
-
-// REBOOT 1.0 — RELEASE STATUS LOCK (Parte 2)
-const DEMO_RELEASE_LOCK = {
-  visualDirectionLocked: true,
-  mechanicsLocked: true,
-  responsiveLocked: true,
-  tutorialLocked: true,
-  noNewFeaturesInThisBuild: true,
-  status: "FROZEN / DEMO CANDIDATE",
-};
-
-// REBOOT 1.0 — QA CHECKLIST FINAL INTERNO (Parte 7)
-const FINAL_QA_CHECKLIST = {
-  versionVisible: true,
-  aboutDemoScreen: true,
-  creditsScreen: true,
-  startScreenResponsive: true,
-  demoModePlayable: true,
-  infiniteModePlayable: true,
-  tutorialToggleWorking: true,
-  introSkippable: true,
-  mouseControlWorking: true,
-  keyboardControlWorking: true,
-  touchControlWorking: true,
-  mobileLandscapeOverlayWorking: true,
-  safeAreasApplied: true,
-  objectiveHudWorking: true,
-  solarPulseWorking: true,
-  nexusGuardianWorking: true,
-  blackoutThreatWorking: true,
-  corruptionZonesWorking: true,
-  blackoutSurgeWorking: true,
-  sentinelWorking: true,
-  victoryScreenWorking: true,
-  gameOverWorking: true,
-  localStorageWorking: true,
-  pwaMetaPresent: true,
-  noPixelatedRendering: true,
-  noRetroGrid: true,
-  noFlatBlueBackground: true,
-  noPinkBackgroundRegression: true,
-  noUnhandledConsoleErrors: true,
-  typeScriptClean: true,
-  linterClean: true,
-  productionBuildClean: true,
-};
-
-// REBOOT 1.0 — RELEASE NOTES INTERNAS (Parte 16)
-const RELEASE_NOTES_1_0 = [
-  "First playable demo mission.",
-  "Hybrid mouse, keyboard and touch controls.",
-  "Responsive canvas and mobile landscape support.",
-  "Spark Solar, Solar Stream and Nexus Guardian evolution.",
-  "Solar Pulse and Resonant Solar Pulse.",
-  "Blackout Threat System.",
-  "Corruption Zones and Blackout Surge events.",
-  "Corrupted Core Sentinel mini-boss.",
-  "Demo Objective Mode and Victory Screen.",
-  "Tutorial onboarding and contextual help.",
-  "Infinite Mode.",
-  "Local high score and ranking.",
-  "PWA-ready metadata.",
-];
 
 // REBOOT 1.0 — MODO DEBUG Y MODO PRESENTACIÓN (Parte 8 & 17)
 const DEBUG_MODE = false;
@@ -1932,12 +1863,12 @@ function AssaultRadarMinimap({ stateRef }: { stateRef: any }) {
           // BOSS / ELITE Text scan labels on radar (QA Checkpoint 8.1)
           if (enemy.isBoss) {
             ctx.fillStyle = '#ef4444';
-            ctx.font = 'bold 6px JetBrains Mono, monospace';
+            ctx.font = 'bold 6px "Exo 2", sans-serif';
             ctx.textAlign = 'left';
             ctx.fillText('BOSS', ex + 8, ey + 2);
           } else if (enemy.isElite) {
             ctx.fillStyle = '#fbbf24';
-            ctx.font = 'bold 5px JetBrains Mono, monospace';
+            ctx.font = 'bold 5px "Exo 2", sans-serif';
             ctx.textAlign = 'left';
             ctx.fillText('ELITE', ex + 7, ey + 2);
           }
@@ -4443,7 +4374,15 @@ export default function NexusSerpentDemo() {
   const [gameState, setGameState] = useState<'START' | 'CHOOSE' | 'PLAYING' | 'PAUSED' | 'GAMEOVER' | 'VICTORY'>('START');
   const [selectedGuardian, setSelectedGuardian] = useState<GuardianId>('FOTON');
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
-  const [hudMode, setHudMode] = useState<'full' | 'compact'>('full');
+  // RV-19: el tablero técnico queda solo para escritorio, con la tecla H.
+  const [hudMode, setHudMode] = useState<'full' | 'compact'>('compact');
+  const [homeView, setHomeView] = useState<'cover' | 'modes'>('cover');
+  const [homeSheet, setHomeSheet] = useState<null | 'daily' | 'settings'>(null);
+  const [introSeconds, setIntroSeconds] = useState(3);
+  const COACH_KEY = 'orbi_coach';
+  const learnedRef = useRef<string[]>(parseLearned(safeGetLocalStorage('orbi_coach')));
+  const coachRun = useRef({ skipped: [] as string[], id: '', since: 0, travelled: 0, x: 0, y: 0, uses: 0, cercos: 0, eaten: 0 });
+  const [coachText, setCoachText] = useState<string | null>(null);
 
   // REBOOT 1.0 — MODAL STATES (Parte 3, 4, 11)
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -4614,124 +4553,6 @@ export default function NexusSerpentDemo() {
   const [contextualHelp, setContextualHelp] = useState<string | null>(null);
   const [contextualHelpTimer, setContextualHelpTimer] = useState<NodeJS.Timeout | null>(null);
 
-  const TUTORIAL_STEPS_CONFIG: Record<TutorialStepId, { id: TutorialStepId; title: string; message: string; autoDismissSeconds?: number }> = {
-    movement: {
-      id: "movement",
-      title: "MOVIMIENTO ELEMENTAL",
-      message: "Desliza el mouse, usa WASD o arrastra la pantalla para dirigir el flujo de energía ORBI en el espacio.",
-      autoDismissSeconds: 8
-    },
-    collect_energy: {
-      id: "collect_energy",
-      title: "RECOLECCIÓN CÓSMICA",
-      message: "Absorbe Orbes Solares (amarillos) u Orbes Nexus (celestes) para rellenar tu carga vital de plasma y crecer.",
-      autoDismissSeconds: 10
-    },
-    avoid_blackout: {
-      id: "avoid_blackout",
-      title: "INVASIÓN BLACKOUT",
-      message: "Evita los fragmentos oscuros y orbes violetas. Consumen tu energía vital, rompen tus combos y encogen tu estela.",
-      autoDismissSeconds: 12
-    },
-    solar_pulse: {
-      id: "solar_pulse",
-      title: "SOBRECARGA ACTIVA",
-      message: "¡Tu energía supera el 20%! Presiona ESPACIO o toca el botón central para desatar tu habilidad solar y purgar amenazas.",
-      autoDismissSeconds: 10
-    },
-    boundary_warning: {
-      id: "boundary_warning",
-      title: "CAMPO DE CONTENCIÓN",
-      message: "Mantente lejos del borde rojo del sector. Exponerte al límite exterior drena tu plasma vital de forma crítica.",
-      autoDismissSeconds: 8
-    },
-    corruption_zone: {
-      id: "corruption_zone",
-      title: "ZONAS DE CORRUPCIÓN",
-      message: "Ha aparecido una tormenta de corrupción. Quédate dentro de ella y usa tu habilidad para purificarla antes de que se expanda.",
-      autoDismissSeconds: 12
-    },
-    blackout_surge: {
-      id: "blackout_surge",
-      title: "OLEADA OSCURA",
-      message: "¡Sobrecarga de vacíos detectada! Los orbes se corrompen temporalmente. Resiste y purga todos los orbes posibles.",
-      autoDismissSeconds: 12
-    },
-    sentinel_intro: {
-      id: "sentinel_intro",
-      title: "CENTINELA DEL NÚCLEO",
-      message: "¡Alerta de Jefe! Usa tu pulso solar para quebrar sus escudos cyan, luego ataca su núcleo dorado expuesto.",
-      autoDismissSeconds: 15
-    },
-    victory_goal: {
-      id: "victory_goal",
-      title: "RED ESTABILIZADA",
-      message: "Completa todos los objetivos del sector a la izquierda para disolver la infección y salvar la Red Vital.",
-      autoDismissSeconds: 12
-    }
-  };
-
-  // Periodic check to transition tutorial steps based on progress and state criteria
-  useEffect(() => {
-    if (!tutorialEnabled || gameState !== 'PLAYING' || cinematicActive || gameMode === 'nexus_assault' || gameMode === 'vital_flow') {
-      setActiveTutorialStep(null);
-      return;
-    }
-
-    const interval = setInterval(() => {
-      const core = stateRef.current;
-      const p = core?.player;
-      if (!core || !p) return;
-
-      // Determine next uncompleted step in order
-      if (!completedTutorialSteps.includes('movement')) {
-        setActiveTutorialStep('movement');
-      } else if (!completedTutorialSteps.includes('collect_energy')) {
-        setActiveTutorialStep('collect_energy');
-      } else if (!completedTutorialSteps.includes('avoid_blackout')) {
-        setActiveTutorialStep('avoid_blackout');
-      } else if (!completedTutorialSteps.includes('solar_pulse')) {
-        if (p.energy >= 20) {
-          setActiveTutorialStep('solar_pulse');
-        } else {
-          setActiveTutorialStep(null);
-        }
-      } else if (!completedTutorialSteps.includes('boundary_warning')) {
-        setActiveTutorialStep('boundary_warning');
-      } else if (!completedTutorialSteps.includes('corruption_zone')) {
-        if (core.corruptionZones.length > 0 || core.timeElapsed > 8) {
-          setActiveTutorialStep('corruption_zone');
-        } else {
-          setActiveTutorialStep(null);
-        }
-      } else if (!completedTutorialSteps.includes('blackout_surge')) {
-        if (core.surgeActive || core.timeElapsed > 15) {
-          setActiveTutorialStep('blackout_surge');
-        } else {
-          setActiveTutorialStep(null);
-        }
-      } else if (!completedTutorialSteps.includes('sentinel_intro')) {
-        if (core.sentinel) {
-          setActiveTutorialStep('sentinel_intro');
-        } else {
-          setActiveTutorialStep(null);
-        }
-      } else if (!completedTutorialSteps.includes('victory_goal')) {
-        setActiveTutorialStep('victory_goal');
-      } else {
-        // All steps completed! Disable tutorial and save completion
-        setTutorialEnabled(false);
-        localStorage.setItem("orbiNexusTutorialEnabled", "false");
-        localStorage.setItem("orbiNexusTutorialCompleted", "true");
-        setActiveTutorialStep(null);
-        showTemporaryMessage("✓ ENTRENAMIENTO COMPLETADO");
-        triggerAudioSign('Tutorial completado', 'evolve');
-      }
-    }, 500);
-
-    return () => clearInterval(interval);
-  }, [tutorialEnabled, completedTutorialSteps, gameState, cinematicActive]);
-
   const markTutorialStepCompleted = (stepId: TutorialStepId) => {
     if (!tutorialEnabled) return;
     if (completedTutorialSteps.includes(stepId)) return;
@@ -4773,10 +4594,8 @@ export default function NexusSerpentDemo() {
   };
 
   const handleSkipCinematic = () => {
-    setCinematicActive(false);
+    // El bucle cierra la entrada en el siguiente cuadro, con los mismos pasos que si terminara sola.
     cinematicTimerRef.current = 0;
-    triggerAudioSign('Intro Omitida', 'reset');
-    triggerStartHints();
   };
 
   const triggerContextualHelp = (message: string) => {
@@ -5793,6 +5612,10 @@ export default function NexusSerpentDemo() {
       localStorage.removeItem("orbi_best_demo_run");
       localStorage.removeItem("orbi_best_survival_time");
       localStorage.removeItem("orbi_best_survival_score");
+      for (const k of ['time', 'length', 'pickups', 'score', 'evolution']) localStorage.removeItem(`orbi_best_vital_flow_${k}`);
+      for (const k of ['orbi_coach', 'orbi_plays']) localStorage.removeItem(k);
+      learnedRef.current = [];
+      setBestVitalFlowScore(0); setBestVitalFlowTime(0);
       localStorage.removeItem(CODEX_KEY);
       localStorage.removeItem(DAILY_KEY);
       setDailyLog(parseDailyLog(null));
@@ -7440,6 +7263,7 @@ export default function NexusSerpentDemo() {
     if (hasGift(core.vitalNet, 'kinetrix')) cooldown *= 0.7;
     if (core.gameMode === 'infinite') cooldown *= 1 - 0.18 * relicLevel(core.survival?.director, 'kinetrix');
     setAbilityCooldownRemaining(cooldown);
+    coachRun.current.uses++;
     core.ability.cooldownRemaining = cooldown * 60; // cooldown in seconds
   };
 
@@ -9380,7 +9204,7 @@ export default function NexusSerpentDemo() {
       ctx.fillRect(0, 0, dimensions.width, dimensions.height);
       
       // Draw massive floating text of evolution
-      ctx.font = "italic 900 32px 'Space Grotesk', Inter, sans-serif";
+      ctx.font = "italic 900 32px 'Exo 2', sans-serif";
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       
@@ -9391,7 +9215,7 @@ export default function NexusSerpentDemo() {
       ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1.0, vf.evolutionFlashTimer * 1.5)})`;
       ctx.fillText(`¡EVOLUCIÓN COMPLETA!`, centerX, centerY);
       
-      ctx.font = "bold 16px 'JetBrains Mono', monospace";
+      ctx.font = "italic 900 16px 'Exo 2', sans-serif";
       ctx.fillStyle = `rgba(110, 231, 183, ${Math.min(1.0, vf.evolutionFlashTimer * 1.5)})`;
       ctx.fillText(vf.lastEvolutionLabel ? vf.lastEvolutionLabel.toUpperCase() : "SINCRONIZACIÓN", centerX, centerY + 40);
       
@@ -14218,10 +14042,10 @@ export default function NexusSerpentDemo() {
 
       // Gentle pulse indicator text "ALTAR" in JetBrains Mono
       ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.font = 'bold 9px "JetBrains Mono", monospace';
+      ctx.font = 'italic 900 22px "Exo 2", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText("NEXUS SANCTUARY", hX, hY - radius - 15);
+      ctx.fillText("Santuario", hX, hY - radius - 15);
 
       ctx.restore();
       return;
@@ -16317,8 +16141,17 @@ export default function NexusSerpentDemo() {
     const bakeNext = () => { jobs.shift()?.(); if (jobs.length) setTimeout(bakeNext, 30); };
     setTimeout(bakeNext, 60);
     setCinematicActive(true);
-    setCinematicTimerSeconds(4);
-    cinematicTimerRef.current = 240; // 4 seconds at 60fps (3, 2, 1, FLUJO ORBI)
+    // La primera entrada a un modo se saborea; al reintentar se vuelve rápido a la partida.
+    const intro = introSeenRef.current === gameMode ? 1.7 : 3;
+    introSeenRef.current = gameMode;
+    setIntroSeconds(intro);
+    setCinematicTimerSeconds(Math.ceil(intro));
+    cinematicTimerRef.current = intro * 60;
+    const plays = parseInt(safeGetLocalStorage('orbi_plays') ?? '0', 10) || 0;
+    safeSetLocalStorage('orbi_plays', String(plays + 1));
+    setTutorialEnabled(plays < 3); // las tres primeras partidas espacian las oleadas
+    coachRun.current = { skipped: [], id: '', since: 0, travelled: 0, x: 0, y: 0, uses: 0, cercos: 0, eaten: 0 };
+    setCoachText(null);
     if (ORBI_COUNTDOWN_AUDIO_CONFIG.enabled) {
       core.lastCountdownStepPlayed = "ready";
       playOrbiCountdownCue("ready", core.gameMode);
@@ -16340,6 +16173,95 @@ export default function NexusSerpentDemo() {
     handleStartPlaying(pendingDaily.guardian as GuardianId, pendingDaily);
   }, [pendingDaily, gameMode, selectedGuardian]);
 
+  const introSeenRef = useRef('');
+  const enterFullscreen = () => { if (isTouchDevice && canFullscreen() && !document.fullscreenElement) void toggleFullscreen(); };
+  const shellToggles: Toggle[] = [
+    { label: 'Sonido', on: soundEnabled, set: () => setSoundEnabled(!soundEnabled) },
+    { label: 'Música', on: musicEnabled, set: () => { safeSetLocalStorage('orbi_music', musicEnabled ? 'off' : 'on'); setMusicEnabled(!musicEnabled); } },
+    { label: 'Vibración', on: hapticsOn, set: () => { safeSetLocalStorage('orbi_haptics', hapticsOn ? 'off' : 'on'); setHapticsOn(!hapticsOn); } }
+  ];
+  const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+  const modeRecords = (): Record<PlayMode, string> => ({
+    nexus_assault: codexRef.current.bestRoom > 1 ? `Tu mejor sala: ${codexRef.current.bestRoom}` : '',
+    demo: bestDemoRun ? `Tu récord: ${bestDemoRun.score.toLocaleString('es-CL')}` : '',
+    infinite: bestSurvivalTime > 0 ? `Tu récord: ${mmss(bestSurvivalTime)}` : '',
+    vital_flow: bestVitalFlowScore > 0 ? `Tu récord: ${bestVitalFlowScore.toLocaleString('es-CL')}` : ''
+  });
+  /** Energías encendidas del jugador en esta partida: núcleos, nodos o reliquias, según el modo. */
+  const hudEnergies = (): string[] | undefined => {
+    const core = stateRef.current, r = core.assaultRun;
+    if (gameMode === 'nexus_assault') return energiesIn([...(r?.modules ?? []).map((m: any) => m.element), ...(r?.gaiaSeals ?? [])]);
+    if (gameMode === 'demo') return (core.vitalNet?.nodes ?? []).filter(n => n.lit).map(n => n.id);
+    if (gameMode === 'infinite') return Object.keys(core.survival?.director?.relics ?? {});
+    return undefined;
+  };
+  // Ayudas: una frase cada vez, solo hasta que la acción sale por primera vez.
+  useEffect(() => {
+    if (gameState !== 'PLAYING' || cinematicActive) return;
+    const id = setInterval(() => {
+      const core = stateRef.current, p = core.player, r = core.assaultRun, k = coachRun.current;
+      const step = Math.hypot(p.x - k.x, p.y - k.y); if (k.x && step < 400) k.travelled += step; k.x = p.x; k.y = p.y;
+      const foes: { x: number; y: number }[] = gameMode === 'nexus_assault' ? (r?.enemies ?? []).filter((e: any) => e.health > 0) : gameMode === 'infinite' ? (core.survival?.antiSerpents ?? []).filter((q: any) => q.alive) : [];
+      const facts: CoachFacts = {
+        mode: gameMode, touch: isTouchDevice, travelled: k.travelled, foes: foes.length, nearest: foes.reduce((m, e) => Math.min(m, Math.hypot(e.x - p.x, e.y - p.y)), Infinity),
+        abilityReady: core.ability.cooldownRemaining <= 0, abilityUses: k.uses, kills: gameMode === 'nexus_assault' ? r?.enemiesKilled ?? 0 : gameMode === 'infinite' ? core.survival?.antiSerpentsDefeated ?? 0 : core.vitalNet?.nodes.some(n => n.attackedBy) ? 0 : 1,
+        cercos: k.cercos, body: p.segments.length, room: r?.roomIndex ?? 1, lit: litCount(core.vitalNet), picks: Object.keys(core.survival?.director?.relics ?? {}).length,
+        offer: Boolean(core.survival?.director?.offer), nodeAttacked: Boolean(core.vitalNet?.nodes.some(n => n.attackedBy)), eaten: Math.floor(p.pickupEvolutionEnergy ?? 0)
+      };
+      const fresh = learnedNow(facts, learnedRef.current).filter(x => x !== 'v_guard' || k.id === 'v_guard');
+      if (fresh.length) { learnedRef.current = [...learnedRef.current, ...fresh]; safeSetLocalStorage(COACH_KEY, JSON.stringify(learnedRef.current)); }
+      const now = core.timeElapsed || performance.now() / 1000, l = nextLesson(facts, learnedRef.current, k.skipped);
+      if (l && l.id !== k.id) { k.id = l.id; k.since = performance.now(); }
+      if (l && performance.now() - k.since > LESSON_SECONDS * 1000) { k.skipped.push(l.id); setCoachText(null); return; }
+      void now; setCoachText(l ? (isTouchDevice ? l.text : l.keys ?? l.text) : null);
+    }, 300);
+    return () => clearInterval(id);
+  }, [gameState, cinematicActive, gameMode, isTouchDevice]);
+  /** Lo que muestra el final de cada modo. */
+  const endOf = (): { won?: boolean; title: string; reason: string; score: number; record: boolean; facts: Fact[]; cores?: string[]; grades?: string[]; first?: { label: string; note: string; go: () => void } } => {
+    const core = stateRef.current, r = core.assaultRun;
+    if (gameState === 'VICTORY' && endGameStats) {
+      const rank = calculateDemoRank(endGameStats);
+      return {
+        won: true, title: 'Despertaste a GAIA', reason: 'La Red Vital vuelve a brillar.', score: endGameStats.score, record: Boolean(bestDemoRun && endGameStats.score >= bestDemoRun.score),
+        facts: [{ label: 'Tiempo', value: mmss(endGameStats.totalTimeSeconds) }, { label: 'Rango', value: rank === 'ORBI_PRIME' ? 'Prime' : rank }, { label: 'Mejor combo', value: `×${endGameStats.maxCombo}` }],
+        cores: [...ENERGY_ORDER],
+        first: { label: 'Seguir jugando', note: 'La misma serpiente, sin final', go: () => {
+          core.gameMode = 'infinite'; setGameMode('infinite'); core.victoryTriggered = false; core.victoryDelayTimer = 0; core.player.energy = 100;
+          setGameState('PLAYING'); setShowInfiniteBanner(true); setTimeout(() => setShowInfiniteBanner(false), 4500);
+        } }
+      };
+    }
+    if (gameMode === 'infinite' && survivalSummary) {
+      const s = survivalSummary;
+      return {
+        title: s.time >= bestSurvivalTime && s.time > 5 ? 'Tu mejor vuelo' : 'Te apagaste', reason: say(s.cause) ?? '', score: s.score, record: s.score > 0 && s.score >= bestSurvivalScore,
+        facts: [{ label: 'Tiempo', value: mmss(s.time), record: s.time > 5 && s.time >= bestSurvivalTime }, { label: 'Rivales', value: String(s.serpentsDefeated) }, { label: 'Alfas', value: String(s.alphas) }],
+        cores: hudEnergies()
+      };
+    }
+    if (gameMode === 'nexus_assault' && r) {
+      const free = getAssaultReviveOffer(r.reviveCount ?? 0).kind === 'free' && r.hp <= 0;
+      return {
+        title: `Caíste en la sala ${r.roomIndex}`, reason: r.roomIndex >= codexRef.current.bestRoom && r.roomIndex > 1 ? 'Nunca habías llegado tan lejos.' : `Tu mejor sala es la ${Math.max(codexRef.current.bestRoom, r.roomIndex)}.`,
+        score: core.player.score, record: core.player.score > 0 && core.player.score >= stats.highScore,
+        facts: [{ label: 'Sala', value: String(r.roomIndex), record: r.roomIndex > 1 && r.roomIndex >= codexRef.current.bestRoom }, { label: 'Vencidos', value: String(r.enemiesKilled ?? 0) }, { label: 'Salas S', value: String(r.totalSGrades ?? 0) }],
+        cores: hudEnergies(), grades: r.gradeHistory?.slice(-14),
+        first: free ? { label: 'Revivir gratis', note: `Sigues en esta sala con ${Math.round(ASSAULT_RECONNECT_POLICY.healthFraction * 100)} % de vida`, go: handleFreeAssaultRevive } : undefined
+      };
+    }
+    if (gameMode === 'vital_flow' && core.vitalFlow) {
+      const v = core.vitalFlow;
+      return {
+        title: 'Fin del juego', reason: vitalFlowSummary?.cause === 'WALL COLLISION' ? 'Chocaste con el borde.' : 'Te mordiste la cola.', score: stats.score, record: stats.score > 0 && stats.score >= bestVitalFlowScore,
+        facts: [{ label: 'Tiempo', value: mmss(v.elapsedTime), record: v.elapsedTime > 5 && v.elapsedTime >= bestVitalFlowTime }, { label: 'Comidas', value: String(v.pickupsCollected) }, { label: 'Largo', value: String(Math.floor(stats.length)) }]
+      };
+    }
+    return {
+      title: 'La red se apagó', reason: `Encendiste ${litCount(core.vitalNet)} de 9 nodos.`, score: Math.round(stats.score), record: stats.score > 0 && stats.score >= stats.highScore,
+      facts: [{ label: 'Nodos', value: `${litCount(core.vitalNet)}/9` }, { label: 'Tiempo', value: mmss(core.timeElapsed) }, { label: 'Mejor combo', value: `×${core.statsExtra.maxCombo}` }], cores: hudEnergies()
+    };
+  };
   const playLast = () => { setGameMode(lastPlay.mode); setSelectedGuardian(lastPlay.guardian); setPendingPlay(lastPlay); };
   useEffect(() => {
     if (!pendingPlay || gameMode !== pendingPlay.mode || selectedGuardian !== pendingPlay.guardian) return;
@@ -16359,6 +16281,20 @@ export default function NexusSerpentDemo() {
     document.addEventListener('visibilitychange', leave);
     return () => { release(); document.removeEventListener('visibilitychange', leave); };
   }, [gameState]);
+
+  // Botón Atrás de Android: pausa la partida, retrocede en los menús y solo sale desde la portada.
+  useEffect(() => {
+    window.__orbiBack = () => {
+      if (dailyResult) { setDailyResult(null); return true; }
+      if (showCodex) { setShowCodex(false); return true; }
+      if (gameState === 'PLAYING') { stateRef.current.joystick.active = false; setGameState('PAUSED'); return true; }
+      if (gameState === 'PAUSED') { dailyRef.current = null; setHomeView('cover'); handleReturnToMain(); return true; }
+      if (gameState === 'CHOOSE') { setHomeView('modes'); handleReturnToMain(); return true; }
+      if (gameState === 'GAMEOVER' || gameState === 'VICTORY') { setHomeView('cover'); handleReturnToMain(); return true; }
+      return window.__orbiHomeBack?.() ?? false;
+    };
+    return () => { window.__orbiBack = undefined; };
+  });
 
   // Return to Choose Screen
   const handleBackToSelect = () => {
@@ -17085,6 +17021,7 @@ export default function NexusSerpentDemo() {
           );
           assaultResonancePreviewRef.current = outcome.state;
           if (outcome.closedNow && outcome.state.active) {
+            coachRun.current.cercos++;
             // AS-R2: damage is applied only on a valid new closure, never each frame.
             const hits = calculateResonanceHits(
               outcome.state.active.loop,
@@ -18023,7 +17960,7 @@ export default function NexusSerpentDemo() {
             ctx.shadowBlur = 0;
             ctx.globalAlpha = 0.92;
             ctx.fillStyle = '#e0faff';
-            ctx.font = 'bold 12px monospace';
+            ctx.font = 'italic 900 18px "Exo 2", sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText('ESCUDO ' + Math.ceil(core.assaultRun.reviveShieldSec) + 's',
               core.player.x, core.player.y - 77);
@@ -18275,9 +18212,9 @@ export default function NexusSerpentDemo() {
 
         // Warning text label "CORRUPCIÓN EN FORMACIÓN"
         ctx.fillStyle = 'rgba(216, 180, 254, 0.85)';
-        ctx.font = 'bold 11px monospace';
+        ctx.font = 'italic 900 22px "Exo 2", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('! CORRUPCIÓN DETECTADA !', zone.x, zone.y);
+        ctx.fillText('¡Zona oscura!', zone.x, zone.y);
       } 
       // 2. If fully active
       else if (zone.active) {
@@ -18320,11 +18257,11 @@ export default function NexusSerpentDemo() {
         }
 
         // Draw small floating label representing current purification percentage
-        ctx.fillStyle = 'rgba(168, 85, 247, 0.9)';
-        ctx.font = '9px monospace';
+        ctx.fillStyle = '#e2c4ff';
+        ctx.font = '700 17px "Exo 2", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(
-          `CORRUPCIÓN ACTIVADA: ${Math.round((1 - (zone.purifiedAmount / zone.requiredPurification)) * 100)}%`,
+          `Zona oscura ${Math.round((1 - (zone.purifiedAmount / zone.requiredPurification)) * 100)} %`,
           zone.x, zone.y - 10
         );
       }
@@ -19021,7 +18958,7 @@ export default function NexusSerpentDemo() {
       ctx.stroke();
 
       // Draw active status overlay above player
-      ctx.font = 'bold 8px JetBrains Mono, monospace';
+      ctx.font = '700 15px "Exo 2", sans-serif';
       ctx.fillStyle = debuffColor;
       ctx.textAlign = 'center';
       ctx.fillText(survival.debuffType, p.x, p.y - p.radius - 12);
@@ -19049,7 +18986,7 @@ export default function NexusSerpentDemo() {
       const labelY = head.y - serpent.radius * 1.9 - 16;
       
       // Label text
-      ctx.font = serpent.isAlpha ? '800 15px Inter, sans-serif' : '700 13px Inter, sans-serif';
+      ctx.font = serpent.isAlpha ? 'italic 900 16px "Exo 2", sans-serif' : '700 14px "Exo 2", sans-serif';
       ctx.shadowColor = '#000'; ctx.shadowBlur = 5;
       ctx.textAlign = 'center';
       ctx.fillStyle = serpent.isAlpha ? '#ffb3c0' : '#f1ecff';
@@ -19122,9 +19059,9 @@ export default function NexusSerpentDemo() {
       ctx.fill();
 
       ctx.fillStyle = '#a855f7';
-      ctx.font = 'bold 12px "JetBrains Mono", monospace';
+      ctx.font = 'italic 900 18px "Exo 2", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText("ESTABILIZANDO ENTRADA BLACKOUT...", s.x, s.y - s.radius - 20);
+      ctx.fillText("El Centinela despierta", s.x, s.y - s.radius - 20);
 
       ctx.restore();
       return;
@@ -19416,10 +19353,17 @@ export default function NexusSerpentDemo() {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     
-    core.floatingTexts.forEach((t) => {
-      ctx.font = `bold ${t.size}px "JetBrains Mono", monospace`;
+    const placed: { x: number; y: number; size: number }[] = [];
+    core.floatingTexts.forEach((raw) => {
+      const t = { ...raw, text: plain(raw.text) };
+      if (!t.text) return;
+      // Dos avisos en el mismo punto se apilan en vez de encimarse.
+      for (let tries = 0; tries < 5; tries++) { const hit = placed.find(q => Math.abs(q.x - t.x) < 90 && Math.abs(q.y - t.y) < (q.size + t.size) * 0.55); if (!hit) break; t.y = hit.y - (hit.size + t.size) * 0.56; }
+      placed.push(t);
+      ctx.font = `italic 900 ${t.size}px "Exo 2", sans-serif`;
       ctx.fillStyle = t.color;
       ctx.globalAlpha = t.life;
+      ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(3,6,16,0.72)'; ctx.strokeText(t.text, t.x, t.y);
       ctx.fillText(t.text, t.x, t.y);
     });
     ctx.restore();
@@ -19490,6 +19434,7 @@ export default function NexusSerpentDemo() {
   const phone = phoneMode(dimensions.width, dimensions.height);
   const run = stateRef.current.assaultRun;
   const choosingUpgrade = gameState === 'PLAYING' && gameMode === 'nexus_assault' && Boolean(run && (run.run?.status === 'upgrade_selection' || run.showUpgradePanel));
+  const detailedHud = phone === 'none' && !isTouchDevice && hudMode === 'full';
   const phoneFacts = () => {
     const core = stateRef.current, clock = `${Math.floor(core.timeElapsed / 60)}:${String(Math.floor(core.timeElapsed % 60)).padStart(2, '0')}`;
     const score = { label: 'Puntos', value: Math.round(stats.score).toLocaleString('es-CL') };
@@ -19510,104 +19455,28 @@ export default function NexusSerpentDemo() {
         <div className="absolute inset-0 z-35 bg-red-950/20 border-[8px] border-red-500/30 pointer-events-none animate-pulse" />
       )}
 
-      {/* CORRUPTED CORE SENTINEL BOSS HUD */}
-      {gameState === 'PLAYING' && sentinelUI && !sentinelUI.defeated && (
-        <div className={`absolute left-1/2 -translate-x-1/2 z-30 w-full max-w-md px-4 pointer-events-none flex flex-col gap-1.5 animate-fade-in ${dimensions.height < 560 ? "top-14" : "top-[156px]"}`}>
-          {/* Boss Info Header */}
-          <div className="flex justify-between items-end px-1">
-            <div className="flex flex-col">
-              <span className="text-[10px] font-mono tracking-widest text-[#a855f7] font-black uppercase flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-                MINI-JEFE BLACKOUT DETECTADO
-              </span>
-              <h2 className={`font-mono text-sm font-extrabold tracking-wider ${
-                sentinelUI.phase === 'enraged' ? 'text-rose-400 animate-pulse' :
-                sentinelUI.phase === 'vulnerable' ? 'text-amber-400' : 'text-slate-100'
-              }`}>
-                CENTINELA CORRUPTO
-              </h2>
-            </div>
-            <div className="text-right font-mono text-[9px] text-slate-400">
-              {sentinelUI.phase === 'forming' && <span className="text-purple-400 animate-pulse">FORMANDO VORTEX...</span>}
-              {sentinelUI.phase === 'shielded' && <span className="text-cyan-400">ESCUDOS DE RED: ACTIVOS</span>}
-              {sentinelUI.phase === 'vulnerable' && <span className="text-amber-400 font-bold animate-bounce">¡CORE EXPUESTO!</span>}
-              {sentinelUI.phase === 'enraged' && <span className="text-rose-500 font-black animate-pulse">!!! SOBRECARGA CRÍTICA !!!</span>}
-            </div>
-          </div>
-
-          {/* Dual progress bar glass panel */}
-          <div className="bg-[#030712]/90 border border-purple-500/20 rounded-xl p-2.5 backdrop-blur-md shadow-[0_0_25px_rgba(168,85,247,0.15)] flex flex-col gap-2 pointer-events-auto">
-            {/* Core Integrity (Health Bar) */}
-            <div className="flex flex-col gap-1">
-              <div className="flex justify-between items-center text-[9px] font-mono text-slate-400 leading-none">
-                <span>INTEGRIDAD DEL CORE</span>
-                <span className="font-bold text-slate-200">{Math.round((sentinelUI.health / sentinelUI.maxHealth) * 100)}%</span>
-              </div>
-              <div className="w-full h-2 rounded bg-slate-950/60 border border-white/5 overflow-hidden relative">
-                <div 
-                  className={`h-full transition-all duration-300 rounded ${
-                    sentinelUI.phase === 'enraged' ? 'bg-gradient-to-r from-red-600 to-rose-400 animate-pulse' : 'bg-gradient-to-r from-purple-600 to-[#7c4dff]'
-                  }`}
-                  style={{ width: `${(sentinelUI.health / sentinelUI.maxHealth) * 100}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Network Shield (Shield Bar) */}
-            {sentinelUI.maxShield > 0 && (
-              <div className="flex flex-col gap-1 transition-all">
-                <div className="flex justify-between items-center text-[9px] font-mono text-slate-400 leading-none">
-                  <span>ESCUDO DE RED BLACKOUT</span>
-                  <span className="font-bold text-cyan-300">
-                    {sentinelUI.shield > 0 ? `${Math.round((sentinelUI.shield / sentinelUI.maxShield) * 100)}%` : 'CONEXIÓN CORRUPTA - APAGADO'}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 rounded bg-slate-950/60 border border-white/5 overflow-hidden relative">
-                  <div 
-                    className="h-full bg-gradient-to-r from-cyan-600 to-[#20d6ff] transition-all duration-300 rounded"
-                    style={{ width: `${(sentinelUI.shield / sentinelUI.maxShield) * 100}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      {gameState === 'PLAYING' && !cinematicActive && sentinelUI && !sentinelUI.defeated && (
+        <BossBar name="El Centinela" health={sentinelUI.health / sentinelUI.maxHealth} shield={sentinelUI.maxShield > 0 ? sentinelUI.shield / sentinelUI.maxShield : undefined}
+          note={({ forming: 'Despierta', shielded: 'Rompe su escudo con el Pulso', vulnerable: '¡Atácalo ahora!', enraged: 'Enfurecido' } as Record<string, string>)[sentinelUI.phase]} />
       )}
-
-      {/* Centered Boundary Alert Warn Banner */}
-      {gameState === 'PLAYING' && boundaryAlert && (
-        <div className={`absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-col items-center ${boundaryAlert.startsWith("MEMORIA RECUPERADA") ? "bottom-[30%]" : "top-24"}`}>
-          <div className={`px-5 py-2.5 rounded-xl border backdrop-blur-md flex items-center gap-2.5 shadow-[0_0_20px_rgba(239,68,68,0.25)] transition-all duration-300 animate-pulse ${
-            boundaryAlert === 'ESTABILIDAD CRÍTICA'
-              ? 'border-rose-500 bg-red-950/85 text-rose-200'
-              : boundaryAlert === 'CAMPO DE CONTENCIÓN ACTIVO'
-                ? 'border-amber-500 bg-amber-950/85 text-amber-200'
-                : 'border-cyan-500/30 bg-cyan-950/80 text-cyan-200'
-          }`}>
-            <ShieldAlert className={`w-4 h-4 ${
-              boundaryAlert === 'ESTABILIDAD CRÍTICA' ? 'text-rose-400' : boundaryAlert === 'CAMPO DE CONTENCIÓN ACTIVO' ? 'text-amber-400' : 'text-cyan-400'
-            }`} />
-            <span className="font-mono text-xs font-black tracking-widest uppercase">
-              {boundaryAlert}
-            </span>
-          </div>
-        </div>
+      {gameState === 'PLAYING' && !cinematicActive && !choosingUpgrade && boundaryAlert && say(boundaryAlert) && (
+        <p className="alert" key={boundaryAlert} data-danger={/CRÍTICA|CONTENCIÓN|ATAQUE|APAGADO/.test(boundaryAlert)} data-low={boundaryAlert.startsWith('MEMORIA')}>{say(boundaryAlert)}</p>
       )}
 
       {/* GAME RUNTIME HUD */}
       {gameState === 'PLAYING' && (
         <>
           {/* GLOBAL TACTICAL HUD GRID (Standardized - Módulo 6A) */}
-          {phone === 'portrait' && (
-            <PhoneHud
+          {!detailedHud && !choosingUpgrade && !cinematicActive && (
+            <GameHud
               life={gameMode === 'nexus_assault' ? run?.hp ?? 0 : Math.min(100, stats.energy)} lifeMax={gameMode === 'nexus_assault' ? run?.maxHp ?? 100 : 100}
               facts={phoneFacts()} stage={`E${evolutionOf(stateRef.current).stage}`} progress={evolutionOf(stateRef.current).progress * 100} color={themeSpecs.primaryColor}
               alert={gameMode === 'demo' && stateRef.current.vitalNet?.nodes.some(n => n.attackedBy) ? 'Nodo atacado' : undefined}
-              onPause={() => setGameState('PAUSED')}
+              energies={gameMode === 'demo' ? undefined : hudEnergies()} lcd={gameMode === 'vital_flow'} onPause={() => setGameState('PAUSED')}
             />
           )}
           <div 
-            className={`orbi-hud absolute top-0 left-0 right-0 z-30 pointer-events-none flex-col gap-3 ${phone === 'portrait' ? 'hidden' : 'flex'}`}
+            className={`orbi-hud absolute top-0 left-0 right-0 z-30 pointer-events-none flex-col gap-3 ${detailedHud ? 'flex' : 'hidden'}`}
             style={{
               paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)',
               paddingLeft: 'calc(env(safe-area-inset-left, 0px) + 12px)',
@@ -19839,7 +19708,7 @@ export default function NexusSerpentDemo() {
                 onClick={e => { if (e.detail === 0 && abilityCooldownRemaining <= 0) triggerGuardianAbility(); }}
                 aria-label={themeSpecs.abilityName}
                 aria-disabled={abilityCooldownRemaining > 0}
-                className={`${phone === 'none' ? 'w-14 h-14' : 'w-[72px] h-[72px]'} rounded-full border bg-[#030712]/90 flex flex-col items-center justify-center transition duration-150 hover:scale-105 active:scale-95 shadow-2xl relative cursor-pointer ${
+                className={`pulse-btn w-[76px] h-[76px] rounded-full border bg-[#030712]/90 flex flex-col items-center justify-center transition duration-150 hover:scale-105 active:scale-95 shadow-2xl relative cursor-pointer ${
                   abilityDenied 
                     ? 'animate-wiggle border-red-500 text-red-500' 
                     : abilityCooldownRemaining > 0 
@@ -19862,337 +19731,29 @@ export default function NexusSerpentDemo() {
                   </span>
                 )}
               </button>
-              <span className={`${phone === 'none' ? '' : 'hidden'} font-mono text-[9px] uppercase tracking-widest text-[#22d3ee] bg-cyan-950/20 px-2 py-0.5 border border-cyan-500/10 rounded`}>
-                {themeSpecs.abilityName} {isTouchDevice ? "[TAP]" : "[ESPACIO]"}
-              </span>
             </div>
           )}
 
-          {gameMode === 'vital_flow' && phone === 'none' && (
-            <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 z-25 pointer-events-none flex flex-col items-center gap-1">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#10b981] bg-emerald-950/30 px-3 py-1.5 border border-emerald-500/20 rounded-lg shadow-lg">
-                VITAL FLOW — CONTROL EL FLUJO
-              </span>
-            </div>
-          )}
-
-          {(gameMode === 'vital_flow' ? stateRef.current.vitalFlow?.hasStartedMoving === false && !cinematicActive : isTouchDevice && showStartHint) && (
-            <p className="absolute bottom-[22%] inset-x-6 z-15 pointer-events-none text-center text-lg font-bold text-white [text-shadow:0_2px_8px_#000]">
-              {gameMode === 'vital_flow' ? (isTouchDevice ? 'Desliza para empezar' : 'Muévete para empezar') : 'Apoya el pulgar donde quieras y arrastra'}
-            </p>
-          )}
-
-          {/* Compact Control Hint for Red Vital (REBOOT 0.9 / Surgical Glassmorphism) */}
-          {gameMode === 'demo' && showCompactControlHint && !isTouchDevice && (
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-45 p-3 sm:p-3.5 bg-[#030712]/80 border border-cyan-550/25 rounded-xl backdrop-blur-md shadow-[0_0_20px_rgba(34,211,238,0.15)] pointer-events-none max-w-sm animate-fade-in duration-300">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" />
-                <p className="font-mono text-[9.5px] sm:text-[10.5px] text-cyan-300 leading-normal uppercase tracking-widest text-center select-none">
-                  Guía la energía ORBI con el cursor, WASD o toque.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Keyboard keys hints overlay on wide desktops (Start Label Cleanup) */}
-          {showStartHint && !isTouchDevice && gameMode !== 'demo' && (
-            <div className="absolute bottom-4 left-4 z-15 p-3.5 bg-[#030712]/85 border border-[#22d3ee]/15 rounded-xl pointer-events-none max-w-sm animate-fade-in duration-300">
-              <p className="font-mono text-[10.5px] text-slate-300 leading-relaxed uppercase tracking-wider">
-                {gameMode === 'vital_flow' ? (
-                  <>
-                    <span className="text-emerald-400 font-bold">Absorbe esencias.</span><br />
-                    <span className="text-rose-400 font-bold mt-1 block">Evita bordes y tu propio cuerpo.</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-cyan-400 font-bold">Guía la energía ORBI con el mouse, WASD o flechas.</span><br />
-                    <span className="text-slate-400 text-[10px] mt-1 block">Espacio / botón táctil para desencadenar habilidad.</span>
-                  </>
-                )}
-              </p>
-            </div>
-          )}
-
-          {/* Cinematic Intro Overlay Component (Start Countdown Polish) */}
+          {gameMode === 'vital_flow' && stateRef.current.vitalFlow?.hasStartedMoving === false && !cinematicActive && <CoachLine text={isTouchDevice ? 'Desliza para empezar' : 'Muévete para empezar'} />}
+          {coachText && !cinematicActive && !choosingUpgrade && <CoachLine key={coachText} text={coachText} />}
           {cinematicActive && (
-            <div className="absolute inset-0 z-50 bg-slate-950/20 flex flex-col justify-center items-center p-6 text-center pointer-events-none select-none">
-              <div className="absolute top-6 right-6 pointer-events-auto">
-                <button
-                  onClick={handleSkipCinematic}
-                  className="px-3 py-1.5 border border-slate-700/25 hover:border-cyan-500/50 bg-slate-950/40 rounded-lg text-slate-400 hover:text-cyan-400 text-[9px] tracking-widest font-mono uppercase cursor-pointer transition duration-150 active:scale-95 shadow-md flex items-center gap-1.5"
-                >
-                  <span>Omitir</span> <ArrowRight className="w-2.5 h-2.5" />
-                </button>
-              </div>
-
-              <div className="flex flex-col items-center justify-center animate-fade-in duration-300">
-                {cinematicTimerSeconds > 1 ? (
-                  <div className="flex flex-col items-center">
-                    {/* Big glowing numbers */}
-                    <span 
-                      className="text-8xl font-display font-black tracking-tighter"
-                      style={{
-                        color: GUARDIAN_THEMES[selectedGuardian]?.primaryColor || '#22d3ee',
-                        textShadow: `0 0 20px ${GUARDIAN_THEMES[selectedGuardian]?.primaryColor || '#22d3ee'}a0`,
-                      }}
-                    >
-                      {cinematicTimerSeconds - 1}
-                    </span>
-                    <span className="font-mono text-[9px] text-slate-400 tracking-widest uppercase mt-3">
-                      {gameMode === 'nexus_assault' ? "Sincronizando Asalto" : (gameMode === 'vital_flow' ? "Sincronizando Flujo" : "Sincronizando Estela")}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center">
-                    <span 
-                      className="text-4xl sm:text-5xl font-display font-black tracking-widest uppercase animate-pulse"
-                      style={{
-                        color: GUARDIAN_THEMES[selectedGuardian]?.primaryColor || '#22d3ee',
-                        textShadow: `0 0 25px ${GUARDIAN_THEMES[selectedGuardian]?.primaryColor || '#22d3ee'}`,
-                      }}
-                    >
-                      {gameMode === 'nexus_assault' ? "ASALTO NEXUS" : (gameMode === 'vital_flow' ? "FLUJO VITAL" : "FLUJO ORBI")}
-                    </span>
-                    <span className="font-mono text-[9.5px] text-yellow-400 tracking-widest uppercase mt-2 font-bold animate-pulse">
-                      {gameMode === 'nexus_assault' ? "¡SALA DE ASALTO ACTIVA!" : "¡RED VITAL ACTIVA!"}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Active Tutorial Step Card Overlay (REBOOT 0.9 — Responsive Adaptability) */}
-          {tutorialEnabled && gameMode !== 'vital_flow' && gameMode !== 'demo' && !cinematicActive && activeTutorialStep && TUTORIAL_STEPS_CONFIG[activeTutorialStep] && (
-            <div 
-              className="absolute left-1/2 transform -translate-x-1/2 z-40 pointer-events-auto w-full max-w-md px-4 animate-fade-in"
-              style={dimensions.height < 560
-                ? { bottom: 8, maxWidth: 400 } // En pantallas bajas va entre los controles: arriba tapaba a la serpiente.
-                : { top: viewport.deviceProfile === 'mobile' ? 'calc(env(safe-area-inset-top, 0px) + 72px)' : '112px' }}
-            >
-              <div className="bg-[#030712]/92 border border-cyan-400/40 p-3 sm:p-4 rounded-xl shadow-[0_0_30px_rgba(34,211,238,0.15)] flex flex-col gap-2 sm:gap-2.5 backdrop-blur-md">
-                <div className="flex items-center justify-between gap-4 pb-1.5 border-b border-white/5 border-dashed">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                    <span className="font-mono text-[9px] sm:text-[10px] text-cyan-400 font-bold uppercase tracking-widest select-none">
-                      {TUTORIAL_STEPS_CONFIG[activeTutorialStep].title}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => {
-                        markTutorialStepCompleted(activeTutorialStep);
-                      }}
-                      className="font-mono text-[8.5px] sm:text-[9px] font-bold tracking-widest uppercase text-slate-350 hover:text-white px-1.5 py-0.5 border border-slate-800 hover:border-slate-700 bg-slate-900/60 rounded duration-150 cursor-pointer"
-                    >
-                      Entendido
-                    </button>
-                    <button
-                      onClick={handleSkipTutorial}
-                      className="font-mono text-[8.5px] sm:text-[9px] text-slate-500 hover:text-red-400 hover:border-red-400/30 px-1.5 py-0.5 border border-transparent rounded duration-150 cursor-pointer"
-                      title="Desactivar tutorial por completo"
-                    >
-                      Omitir
-                    </button>
-                  </div>
-                </div>
-                <p className="text-[10.5px] sm:text-[11.5px] font-sans text-slate-200 leading-relaxed text-left">
-                  {TUTORIAL_STEPS_CONFIG[activeTutorialStep].message}
-                </p>
-                <div className={`${dimensions.height < 560 ? 'hidden' : 'flex'} items-center justify-between font-mono text-[8px] sm:text-[8.5px] text-slate-400 tracking-wider`}>
-                  <span>✓ CUMPLE LA CONDICIÓN PARA CONTINUAR</span>
-                  <span>{completedTutorialSteps.length}/9 COMPLETO</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Contextual Suggestion Help Message Overlay */}
-          {contextualHelp && (
-            <div className="absolute bottom-[16%] left-1/2 transform -translate-x-1/2 z-40 pointer-events-none w-full max-w-lg px-4 text-center animate-fade-in">
-              <div className="bg-[#020617]/95 border border-cyan-400/20 px-4 py-2.5 rounded-xl shadow-[0_0_15px_rgba(34,211,238,0.1)] backdrop-blur-xs">
-                <span className="font-mono text-[9.5px] text-cyan-400 font-medium tracking-wide uppercase leading-normal">
-                  {contextualHelp}
-                </span>
-              </div>
-            </div>
+            <ModeIntro mode={gameMode} left={cinematicTimerRef.current / 60} total={introSeconds} note={dailyRef.current ? 'Desafío del día' : undefined} onSkip={handleSkipCinematic} />
           )}
 
           {/* NEXUS ASSAULT UPGRADE PANEL OVERLAY (Asalto Hotfix 1.1d) */}
           {gameMode === 'nexus_assault' && stateRef.current.assaultRun && (stateRef.current.assaultRun.run.status === 'upgrade_selection' || stateRef.current.assaultRun.showUpgradePanel) && (
-            <div className="orbi-cards-panel absolute inset-0 z-50 bg-[#020617ef]/98 backdrop-blur-lg flex flex-col justify-center items-center p-4 sm:p-6 text-center animate-fade-in pointer-events-auto overflow-y-auto">
-              <div className="orbi-cards-inner max-w-4xl w-full flex flex-col items-center gap-4 sm:gap-6 my-auto py-6">
-                
-                {/* Header */}
-                <div className="flex flex-col items-center gap-1 sm:gap-2">
-                  <div className="orbi-cards-spark w-10 h-10 sm:w-12 sm:h-12 rounded-full border border-amber-500/30 bg-amber-950/20 flex items-center justify-center text-amber-400 animate-pulse shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-                    <Sparkles className="w-5 sm:w-6 sm:h-6 h-5" />
-                  </div>
-                  <span className="font-mono text-[9px] sm:text-[10px] text-amber-400 font-bold uppercase tracking-widest leading-none mt-1 sm:mt-2">SALA COMPLETADA{run?.gradeHistory?.length ? ` · RANGO ${run.gradeHistory[run.gradeHistory.length - 1]}` : ''}</span>
-                  <h2 className="font-display font-black text-xl sm:text-3xl text-white tracking-widest mt-1">
-                    {upgradesList[0]?.id?.startsWith('portal_') ? 'ELIGE UN UNIVERSO' : 'ELIGE UNA MEJORA'}
-                  </h2>
-                  <div className="orbi-cards-rule w-24 sm:w-32 h-[1.5px] bg-gradient-to-r from-transparent via-amber-400 to-transparent my-1" />
-                </div>
-
-                {/* Cards Grid */}
-                <div className="orbi-cards-grid grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 w-full max-w-3xl mt-2 sm:mt-4">
-                  {upgradesList && upgradesList.map((upgrade, index) => {
-                    const rarityColors: Record<string, string> = {
-                      common: 'border-slate-800 bg-slate-950/60 hover:border-slate-500 hover:shadow-[0_0_15px_rgba(255,255,255,0.05)] text-slate-300',
-                      rare: 'border-cyan-500/20 bg-cyan-950/15 hover:border-cyan-400 hover:shadow-[0_0_20px_rgba(34,211,238,0.2)] text-cyan-300',
-                      epic: 'border-purple-500/30 bg-purple-950/15 hover:border-purple-400 hover:shadow-[0_0_20px_rgba(168,85,247,0.2)] text-purple-300',
-                      legendary: 'border-amber-400/50 bg-amber-950/25 hover:border-amber-300 hover:shadow-[0_0_24px_rgba(251,191,36,0.28)] text-amber-200'
-                    };
-                    const badgeColors: Record<string, string> = {
-                      common: 'bg-slate-900 border-slate-700 text-slate-400',
-                      rare: 'bg-cyan-950/50 border-cyan-500/30 text-cyan-400',
-                      epic: 'bg-purple-950/50 border-purple-500/30 text-purple-400',
-                      legendary: 'bg-amber-950/50 border-amber-400/50 text-amber-200'
-                    };
-                    return (
-                      <button
-                        key={upgrade.id || index}
-                        onClick={() => selectAssaultUpgrade(upgrade)}
-                        className={`orbi-card flex flex-col text-left p-4 sm:p-5 rounded-2xl border backdrop-blur-xs transition duration-200 hover:scale-[1.02] active:scale-95 cursor-pointer flex-1 gap-3 sm:gap-4 ${rarityColors[upgrade.rarity] || rarityColors.common}`}
-                      >
-                        <div className="orbi-card-top flex justify-between items-center w-full">
-                          <span className={`text-[8.5px] sm:text-[9px] font-mono font-bold uppercase px-2 py-0.5 border rounded ${badgeColors[upgrade.rarity] || badgeColors.common}`}>
-                            {({ common: 'Común', rare: 'Rara', epic: 'Épica', legendary: 'Legendaria' } as Record<string, string>)[upgrade.rarity] ?? upgrade.rarity}
-                          </span>
-                          <span className="font-mono text-[9px] text-slate-500">#{index + 1}</span>
-                        </div>
-                        
-                        {upgrade.id?.startsWith('portal_') && (
-                          <div className="orbi-card-art orbi-portal mx-auto w-24 h-24 rounded-full" aria-hidden="true" style={{ background: `radial-gradient(circle, #020106 34%, ${UNIVERSES[upgrade.id.slice(7) as UniverseId].color} 38%, transparent 70%)` }} />
-                        )}
-                        {upgrade.element && (
-                          <div className="orbi-card-art flex justify-center -my-1"><EnergyCoreIcon element={upgrade.element} size={92} /></div>
-                        )}
-                        <div className="orbi-card-text flex flex-col gap-1 mt-1">
-                          <h3 className="font-mono font-black text-xs sm:text-sm tracking-wide text-white leading-snug">
-                            {upgrade.title}
-                          </h3>
-                          <p className="font-sans text-[10.5px] sm:text-[11.5px] text-slate-400 leading-relaxed mt-1">
-                            {upgrade.description.replace(/ ?Rareza: \w+\.?/i, '')}
-                          </p>
-                        </div>
-
-                        <div className="orbi-card-line w-full h-[1px] bg-white/5 mt-auto pt-2" />
-                        <div className="orbi-card-foot flex items-center gap-1.5 font-mono text-[9px] sm:text-[9.5px] text-amber-400 uppercase tracking-widest">
-                          <span>{upgrade.id?.startsWith('portal_') ? 'CRUZAR EL PORTAL' : 'ASIMILAR NÚCLEO'}</span> <ArrowRight className="w-3.5 h-3.5" />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Countdown / Failsafe footer representation */}
-                <div className="font-mono text-[9px] text-slate-500 mt-2 uppercase tracking-wider select-none animate-pulse">
-                  ELECCIÓN AUTOMÁTICA EN {Math.max(0, 12 - Math.floor(stateRef.current.assaultRun?.upgradePanelTimer || 0))}S
-                </div>
-
-              </div>
-            </div>
+            <Cards list={upgradesList ?? []} grade={run?.gradeHistory?.at(-1)} seconds={Math.max(0, 12 - Math.floor(stateRef.current.assaultRun?.upgradePanelTimer || 0))} onPick={u => { haptics.bite(); selectAssaultUpgrade(u as never); }} />
           )}
         </>
       )}
 
-      {/* Cinematic Room Entry Banner (Implementation 6 & 7) */}
-      {roomEntryBanner && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center pointer-events-none select-none bg-black/10 backdrop-blur-[1px] overflow-hidden">
-          {/* Top/Bottom Cinematic Letterbox Bars */}
-          <div className="absolute top-0 left-0 w-full h-[60px] bg-gradient-to-b from-black/80 to-transparent transition-all duration-300 animate-slide-down" />
-          <div className="absolute bottom-0 left-0 w-full h-[60px] bg-gradient-to-t from-black/80 to-transparent transition-all duration-300 animate-slide-up" />
-
-          {/* Central Banner Container */}
-          <div className="flex flex-col items-center text-center px-8 py-6 max-w-xl scale-95 animate-fade-in relative bg-slate-950/80 border border-white/5 rounded-2xl backdrop-blur-md shadow-[0_0_50px_rgba(34,211,238,0.15)]">
-            
-            {/* Tech bracket line decoration */}
-            <div className="absolute -inset-x-6 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/85 to-transparent" />
-            <div className="absolute -inset-x-6 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-purple-500/85 to-transparent" />
-            
-            <span className="font-mono text-[9px] font-black tracking-[0.25em] text-cyan-400 uppercase drop-shadow-[0_0_8px_rgba(34,211,238,0.55)]">
-              ESTABILIZANDO SECTOR ORBI
-            </span>
-
-            <h1 className="font-display font-black text-4xl text-white tracking-[0.1em] uppercase my-2 drop-shadow-[0_2px_15px_rgba(255,255,255,0.2)] flex items-center gap-3">
-              SALA {String(roomEntryBanner.roomIndex).padStart(2, '0')}
-            </h1>
-
-            <div className="flex items-center gap-3 mt-1.5 font-mono text-[9px] tracking-widest text-slate-300 bg-slate-950/90 border border-white/10 px-3 py-1 rounded-full backdrop-blur-sm">
-              <div className="flex items-center gap-1">
-                <span className="text-slate-500">TIPO:</span>
-                <strong className={`uppercase ${
-                  roomEntryBanner.roomType === 'boss' ? 'text-rose-400 font-black' :
-                  roomEntryBanner.roomType === 'rest' ? 'text-teal-400 font-bold' :
-                  roomEntryBanner.roomType === 'hazard' ? 'text-amber-400' :
-                  roomEntryBanner.roomType === 'elite' ? 'text-purple-400' : 'text-slate-300'
-                }`}>
-                  {({ boss: 'Jefe', rest: 'Descanso', hazard: 'Peligro', elite: 'Élite', swarm: 'Enjambre', normal: 'Combate', combat: 'Combate' } as Record<string, string>)[roomEntryBanner.roomType] ?? roomEntryBanner.roomType}
-                </strong>
-              </div>
-            </div>
-          </div>
-        </div>
+      {gameState === 'PLAYING' && roomEntryBanner && !cinematicActive && (
+        <RoomTitle room={roomEntryBanner.roomIndex} type={({ boss: 'Jefe', rest: 'Descanso', hazard: 'Peligro', elite: 'Élite', swarm: 'Enjambre' } as Record<string, string>)[roomEntryBanner.roomType]} />
       )}
-
-      {/* Sliding Objective Completed Toast/Banner */}
-      {completedBanner && gameState === 'PLAYING' && !choosingUpgrade && (
-        <div className={`absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in ${phone === "portrait" ? "top-[104px]" : gameMode === "demo" || gameMode === "infinite" ? (dimensions.height < 560 ? (gameMode === "infinite" ? "bottom-2" : "top-14") : gameMode === "infinite" ? "bottom-[12%]" : "bottom-[25%]") : "top-24"}`}>
-          <div className="bg-slate-950/95 border-2 border-[#fbbf24] p-3 rounded-xl shadow-[0_0_25px_rgba(251,191,36,0.35)] flex items-center gap-3 backdrop-blur-md">
-            <div className="w-8 h-8 rounded-full bg-yellow-950/50 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-bounce shrink-0 shadow-[0_0_10px_rgba(251,191,36,0.2)]">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div className="flex flex-col text-left">
-              <span className="font-mono text-[8px] font-black text-[#fbbf24] tracking-widest uppercase">
-                {gameMode === 'infinite' ? 'SUPERVIVENCIA' : gameMode === 'nexus_assault' ? 'NEXUS ASSAULT' : 'OBJETIVO COMPLETADO'}
-              </span>
-              <span className="font-display font-bold text-xs text-slate-100 tracking-wide mt-0.5">
-                {completedBanner.label}
-              </span>
-              <span className="text-[9px] font-sans text-slate-400 mt-0.5 leading-tight">
-                {completedBanner.text}
-              </span>
-            </div>
-          </div>
-        </div>
+      {completedBanner && gameState === 'PLAYING' && !choosingUpgrade && !cinematicActive && !roomEntryBanner && say(completedBanner.label) && (
+        <Toast key={completedBanner.label} title={say(completedBanner.label)!} text={say(completedBanner.text) || undefined} />
       )}
-
-      {/* Infinite Mode Engaged Banner */}
-      {showInfiniteBanner && (
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none w-full max-w-md px-4 text-center animate-fade-in">
-          <div className="bg-slate-950/95 border border-purple-500/40 p-5 rounded-2xl shadow-[0_0_35px_rgba(168,85,247,0.35)] flex flex-col items-center gap-2 backdrop-blur-md">
-            <div className="w-10 h-10 rounded-full bg-purple-950/50 border border-purple-500/40 flex items-center justify-center text-purple-400 mb-0.5">
-              <Crown className="w-5 h-5 animate-pulse" />
-            </div>
-            <h2 className="text-purple-400 font-display font-black text-lg tracking-widest leading-none">
-              MODO INFINITO ACTIVADO
-            </h2>
-            <p className="font-mono text-slate-300 text-[9px] tracking-widest uppercase mt-1 leading-none">
-              SOBREVIVE AL BLACKOUT COMPLETO
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* EVOLVE SUPER CINEMATIC OVERLAY CARD */}
-      {evolveOverlay.visible && (
-        <div className="absolute inset-0 z-50 pointer-events-none flex flex-col items-center justify-center bg-black/45 backdrop-blur-xs transition-all duration-300">
-          <div className="bg-[#030712]/92 border-2 border-yellow-400 p-8 py-10 rounded-2xl shadow-[0_0_50px_rgba(251,191,36,0.3)] flex flex-col items-center gap-2 transform transition-transform duration-300 scale-100">
-            <div className="w-16 h-16 rounded-full bg-yellow-950/45 border border-yellow-400/50 flex items-center justify-center text-yellow-400 animate-pulse mb-2 shadow-[0_0_15px_rgba(251,191,36,0.25)]">
-              <Sparkles className="w-8 h-8" />
-            </div>
-            <h2 className="text-yellow-400 font-display font-black text-2xl sm:text-3xl tracking-widest text-center">
-              {evolveOverlay.title}
-            </h2>
-            <div className="w-24 h-[1px] bg-yellow-400/50 my-2" />
-            <p className="font-mono text-slate-300 text-xs tracking-widest uppercase font-semibold text-center mt-1 text-cyan-400">
-              {evolveOverlay.subtitle}
-            </p>
-          </div>
-        </div>
-      )}
+      {showInfiniteBanner && gameState === 'PLAYING' && <Toast title="Sin final" text="Sigue hasta donde llegues" />}
 
       {/* STAGE CANVAS LAYER RENDER */}
       <canvas
@@ -20205,726 +19766,27 @@ export default function NexusSerpentDemo() {
         className="w-full h-full block cursor-crosshair touch-none bg-[#020617]"
       />
 
-      {/* ========================================================
-          SCREEN OVERLAY: START SCREEN (INTRODUCIR LA DEMO MASTER)
-          ======================================================== */}
+      {/* RV-19: portada, modos y ajustes. */}
       {gameState === 'START' && (
-        <div className="orbi-premium-start absolute inset-0 z-40 flex flex-col items-center justify-start p-4 sm:p-6 text-center overflow-y-auto animate-fade-in">
-          
-          <div className="fixed inset-0 pointer-events-none"><MenuSerpents /></div>
-
-          <div className="relative z-10 w-full max-w-[1640px] mx-auto flex flex-col items-center pt-4 sm:pt-7">
-            
-            {/* Top decorative particle spark icon header */}
-            <div className="orbi-menu-extra w-12 h-12 rounded-full bg-yellow-950/45 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-pulse mb-3 shadow-[0_0_25px_rgba(251,191,36,0.4)]">
-              <Zap className="w-5 h-5" />
-            </div>
-
-            <h1 className="orbi-premium-title font-display font-black text-4xl sm:text-6xl tracking-[0.15em] text-[#f8fafc] mb-1">
-              ORBI NEXUS SERPENT
-            </h1>
-            <p className="orbi-menu-tagline font-mono text-[10px] sm:text-xs text-cyan-400 uppercase tracking-widest font-semibold mb-6">
-              DESPIERTA LA RED VITAL · CUATRO MUNDOS · UNA ENERGÍA
-            </p>
-
-            <div className="orbi-menu-extra w-full h-[1px] bg-gradient-to-r from-transparent via-cyan-500/25 to-transparent mb-6" />
-
-            <p className="orbi-menu-extra font-sans text-sm text-slate-200 leading-relaxed max-w-2xl mb-6">
-              Una pequeña chispa solar de energía ORBI despierta dentro de la Red Vital. Absorbe orbes de luz codificados para evolucionar tu flujo de plasma continuo hacia un Guardián de Luz espectacular.
-            </p>
-
-            <button onClick={playLast} className="mb-5 w-full max-w-md min-h-16 rounded-xl bg-cyan-300 hover:bg-cyan-200 active:scale-[0.98] text-slate-950 cursor-pointer transition px-6 py-2.5">
-              <span className="block font-display font-black text-2xl leading-tight">Jugar</span>
-              <span className="block text-[15px] font-semibold leading-tight">{{ demo: 'Red Vital', infinite: 'Supervivencia', nexus_assault: 'Nexus Assault', vital_flow: 'Vital Flow' }[lastPlay.mode]} con {GUARDIAN_THEMES[lastPlay.guardian].name.replace(/^Orbi /i, '')}</span>
-            </button>
-            <DailyStrip daily={today} best={dailyLog.best[today.day]} tries={dailyLog.tries[today.day] ?? 0} onPlay={playDaily} />
-
-            {/* Mode selection columns */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5 w-full mb-8">
-              {/* CARD 1: RED VITAL */}
-              <div className="orbi-premium-mode orbi-mode-vital flex flex-col justify-between p-5 border rounded-xl transition-all text-left relative">
-                <div className="orbi-mode-art" aria-hidden="true"><span>✦</span></div>
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-mono text-[8px] px-2 py-0.5 rounded border border-cyan-400/25 text-cyan-400 bg-cyan-950/30 font-bold uppercase tracking-wider">
-                      Misión principal
-                    </span>
-                  </div>
-                  <h3 className="font-display font-bold text-base text-white tracking-wide">
-                    RED VITAL
-                  </h3>
-                  <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
-                    Enciende los nueve nodos, defiéndelos del Blackout y despierta a GAIA.
-                  </p>
-                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
-                    <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
-                    <span className="font-sans text-[10px] text-cyan-300">Explorar / reconstruir / primera partida.</span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setGameMode('demo');
-                    setGameState('CHOOSE');
-                  }}
-                  className="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-650 border border-cyan-400/30 text-white font-mono font-bold text-xs rounded-lg uppercase tracking-wider hover:from-cyan-500 hover:to-indigo-550 active:scale-95 duration-100 flex items-center justify-center gap-1 cursor-pointer shadow-[0_0_15px_rgba(6,182,212,0.15)]"
-                >
-                  Iniciar Red Vital <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* CARD 2: SUPERVIVENCIA NEXUS */}
-              <div className="orbi-premium-mode orbi-mode-survival flex flex-col justify-between p-5 border rounded-xl transition-all text-left relative">
-                <div className="orbi-mode-art" aria-hidden="true"><span>◈</span></div>
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-mono text-[8px] px-2 py-0.5 rounded border border-purple-400/25 text-purple-400 bg-purple-950/30 font-bold uppercase tracking-wider">
-                      Infinito
-                    </span>
-                  </div>
-                  <h3 className="font-display font-bold text-base text-white tracking-wide">
-                    SUPERVIVENCIA NEXUS
-                  </h3>
-                  <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
-                    Elige energías, haz que tus rivales se estrellen contra tu cuerpo y devora a los menores.
-                  </p>
-                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
-                    <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
-                    <span className="font-sans text-[10px] text-purple-300">Récords / práctica / desafío continuo.</span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setGameMode('infinite');
-                    setGameState('CHOOSE');
-                  }}
-                  className="w-full py-2.5 bg-gradient-to-r from-[#7c4dff]/70 to-[#9c27b0]/70 border border-purple-400/30 text-white font-mono font-bold text-xs rounded-lg uppercase tracking-wider hover:from-[#7c4dff]/90 hover:to-[#9c27b0]/90 active:scale-95 duration-100 flex items-center justify-center gap-1 cursor-pointer shadow-[0_0_15px_rgba(168,85,247,0.15)]"
-                >
-                  Iniciar Supervivencia <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* CARD 3: NEXUS ASSAULT */}
-              <div className="orbi-premium-mode orbi-mode-assault flex flex-col justify-between p-5 border rounded-xl transition-all text-left relative">
-                <div className="orbi-mode-art" aria-hidden="true"><span>⚔</span></div>
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-mono text-[8px] px-2 py-0.5 rounded border border-amber-400/25 text-amber-400 bg-amber-950/30 font-bold uppercase tracking-wider">
-                      Roguelite experimental
-                    </span>
-                  </div>
-                  <h3 className="font-display font-bold text-base text-white tracking-wide">
-                    NEXUS ASSAULT
-                  </h3>
-                  <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
-                    Limpia cámaras, elige upgrades, integra núcleos ORBI y construye una serpiente multienergética.
-                  </p>
-                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
-                    <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
-                    <span className="font-sans text-[10px] text-amber-300">Combate avanzado / builds / salas.</span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setGameMode('nexus_assault');
-                    setGameState('CHOOSE');
-                  }}
-                  className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-orange-700 border border-amber-400/30 text-white font-mono font-bold text-xs rounded-lg uppercase tracking-wider hover:from-amber-500 hover:to-orange-650 active:scale-95 duration-100 flex items-center justify-center gap-1 cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.15)]"
-                >
-                  Iniciar Assault <Sparkles className="w-3.5 h-3.5 text-yellow-300 animate-pulse" />
-                </button>
-              </div>
-
-              {/* CARD 4: VITAL FLOW */}
-              <div className="orbi-premium-mode orbi-mode-flow flex flex-col justify-between p-5 border rounded-xl transition-all text-left relative">
-                <div className="orbi-mode-art" aria-hidden="true"><span>∞</span></div>
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-mono text-[8px] px-2 py-0.5 rounded border border-emerald-400/25 text-emerald-400 bg-emerald-950/30 font-bold uppercase tracking-wider">
-                      Homenaje Clásico
-                    </span>
-                  </div>
-                  <h3 className="font-display font-bold text-base text-white tracking-wide">
-                    VITAL FLOW
-                  </h3>
-                  <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
-                    Crece continuamente comiendo esencia vital. La colisión con bordes o con tu propio cuerpo desatará el colapso.
-                  </p>
-                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
-                    <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
-                    <span className="font-sans text-[10px] text-emerald-300">Habilidad clásica / reflejos / crecimiento puro.</span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setGameMode('vital_flow');
-                    setGameState('CHOOSE');
-                  }}
-                  className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 border border-emerald-400/30 text-white font-mono font-bold text-xs rounded-lg uppercase tracking-wider hover:from-emerald-500 hover:to-teal-650 active:scale-95 duration-100 flex items-center justify-center gap-1 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.15)]"
-                >
-                  Iniciar Vital Flow <Play className="w-3.5 h-3.5 text-emerald-300 animate-pulse" />
-                </button>
-              </div>
-            </div>
-
-            {/* Interactive Tutorial and Cinematic Onboarding Toggle */}
-            <div className="flex items-center gap-4 bg-[#030712]/75 border border-cyan-500/15 p-4 rounded-xl max-w-sm mb-6 shadow-lg">
-              <div className="flex flex-col text-left">
-                <span className="font-mono text-[9px] text-cyan-400 font-bold uppercase tracking-widest">
-                  MÓDULO DE ENTRENAMIENTO
-                </span>
-                <span className="text-[10px] font-sans text-slate-400 mt-0.5 leading-snug">
-                  Activar tutorial guiado interactivo y secuencia de enlace cinemático inicial.
-                </span>
-              </div>
-              <button
-                onClick={() => {
-                  const newVal = !tutorialEnabled;
-                  setTutorialEnabled(newVal);
-                  safeSetLocalStorage("orbiNexusTutorialEnabled", newVal ? "true" : "false");
-                }}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                  tutorialEnabled ? 'bg-cyan-500' : 'bg-slate-800'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-slate-950 shadow-md ring-0 transition duration-200 ease-in-out ${
-                    tutorialEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* REBOOT 1.0 — INFORMACIÓN Y CRÉDITOS (Parte 3, 4, 11) */}
-            <div className="orbi-menu-tools flex flex-wrap items-center justify-center gap-3 mb-6 font-mono text-[10px] text-slate-400 select-none">
-              <button
-                onClick={() => setSoundEnabled(!soundEnabled)}
-                className={`flex items-center gap-1.5 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg font-semibold uppercase text-[9px] tracking-wider ${
-                  soundEnabled 
-                    ? 'hover:text-yellow-400 hover:border-yellow-400/30 text-yellow-400/90 bg-yellow-950/10' 
-                    : 'hover:text-slate-300 hover:border-slate-500/30 text-slate-500 bg-[#090d22]/30'
-                }`}
-              >
-                {soundEnabled ? (
-                  <>
-                    <Volume2 className="w-3.5 h-3.5 text-yellow-400" /> AUDIO: ON
-                  </>
-                ) : (
-                  <>
-                    <VolumeX className="w-3.5 h-3.5 text-slate-500" /> AUDIO: OFF
-                  </>
-                )}
-              </button>
-
-              {isTouchDevice && canFullscreen() && (
-                <button onClick={() => void toggleFullscreen()} className="flex items-center cursor-pointer py-1.5 px-3 border border-slate-500/20 rounded-lg font-semibold uppercase text-[9px] tracking-wider text-cyan-200">Pantalla completa</button>
-              )}
-              <button
-                onClick={() => { safeSetLocalStorage('orbi_music', musicEnabled ? 'off' : 'on'); setMusicEnabled(!musicEnabled); }}
-                aria-pressed={musicEnabled}
-                className={`flex items-center gap-1.5 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg font-semibold uppercase text-[9px] tracking-wider ${musicEnabled ? 'text-cyan-300 bg-cyan-950/20' : 'text-slate-500 bg-[#090d22]/30'}`}
-              >
-                <Music className="w-3.5 h-3.5" /> MÚSICA: {musicEnabled ? 'ON' : 'OFF'}
-              </button>
-              <button
-                onClick={() => setShowCodex(true)}
-                className="flex items-center gap-1.5 hover:text-amber-200 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-amber-400/30 rounded-lg text-amber-300 bg-amber-950/25 hover:bg-amber-950/50 font-semibold uppercase text-[9px] tracking-wider"
-              >
-                <Sparkles className="w-3.5 h-3.5" /> CÓDICE
-              </button>
-              <button
-                onClick={() => setShowAboutModal(true)}
-                className="flex items-center gap-1.5 hover:text-cyan-400 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg hover:border-cyan-400/30 bg-[#090d22]/30 hover:bg-[#090d22]/80 font-semibold uppercase text-[9px] tracking-wider"
-              >
-                <Info className="w-3.5 h-3.5 text-cyan-400" /> ACERCA DE ORBI
-              </button>
-
-              <button
-                onClick={() => setShowModeGuideModal(true)}
-                className="flex items-center gap-1.5 hover:text-emerald-400 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg hover:border-emerald-400/30 bg-[#090d22]/30 hover:bg-[#090d22]/80 font-semibold uppercase text-[9px] tracking-wider"
-              >
-                <HelpCircle className="w-3.5 h-3.5 text-emerald-400" /> ¿QUÉ MODO ELEGIR?
-              </button>
-              
-              <button
-                onClick={() => setShowCreditsModal(true)}
-                className="flex items-center gap-1.5 hover:text-purple-400 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg hover:border-purple-400/30 bg-[#090d22]/30 hover:bg-[#090d22]/80 font-semibold uppercase text-[9px] tracking-wider"
-              >
-                <Crown className="w-3.5 h-3.5 text-purple-400" /> CRÉDITOS
-              </button>
-
-              <button
-                onClick={() => setShowResetConfirm(true)}
-                className="flex items-center gap-1.5 hover:text-rose-400 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg hover:border-rose-400/30 bg-[#090d22]/30 hover:bg-[#090d22]/80 font-semibold uppercase text-[9px] tracking-wider font-bold"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-400" /> REINICIAR DATOS
-              </button>
-            </div>
-
-            <div className="text-slate-500 text-[9px] uppercase tracking-wider font-mono mb-2">
-              Build: {ORBI_NEXUS_RELEASE.version} | Frozen Demo Candidate
-            </div>
-
-            {/* REBOOT 1.0 — MODAL INTERFACE RENDERERS (Parte 3, 4, 11) */}
-            {dailyResult && <DailyResultPanel result={dailyResult.result} isBest={dailyResult.best} onRetry={playDaily} onClose={() => setDailyResult(null)} />}
-            {showCodex && <SerpentCodex codex={codexRef.current} onClose={() => setShowCodex(false)} />}
-
-            {showAboutModal && (
-              <div className="absolute inset-0 z-50 bg-[#020617ef] backdrop-blur-2xl flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-                <div className="relative w-full max-w-md bg-[#050b18]/95 border border-cyan-500/30 rounded-2xl p-6 text-left shadow-[0_0_50px_rgba(34,211,238,0.15)] overflow-y-auto max-h-[90vh]">
-                  {/* Close button */}
-                  <button
-                    onClick={() => setShowAboutModal(false)}
-                    className="absolute top-4 right-4 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg p-1 transition duration-150 cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-
-                  <div className="flex items-center gap-2 mb-4">
-                    <Info className="w-5 h-5 text-cyan-400" />
-                    <span className="font-mono text-[10px] text-cyan-400 font-bold uppercase tracking-widest">
-                      Acerca de la Demo
-                    </span>
-                  </div>
-
-                  <h3 className="font-display font-black text-xl text-white tracking-wide mb-1">
-                    ORBI NEXUS SERPENT
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-2 mb-4">
-                    <span className="font-mono text-[9.5px] text-yellow-400 bg-yellow-400/10 border border-yellow-400/20 px-2 py-0.5 rounded font-bold">
-                      {ORBI_NEXUS_RELEASE.version}
-                    </span>
-                    <span className="text-slate-400 font-mono text-[9px] uppercase tracking-wider">
-                      CODENAME: {ORBI_NEXUS_RELEASE.codename}
-                    </span>
-                  </div>
-
-                  <p className="font-sans text-[11.5px] text-slate-300 leading-relaxed mb-4">
-                    <strong>ORBI NEXUS SERPENT</strong> es una demo web experimental del universo <strong>ORBI Ecosystem</strong>. Presenta una criatura de energía vital que evoluciona a través de diferentes modos de juego, combinando reflejos, estrategia, supervivencia, evolución elemental y estética sci-fi cósmica.
-                  </p>
-
-                  <p className="font-sans text-[11px] text-slate-400 leading-relaxed mb-5">
-                    Esta versión es una demo pública no comercial, creada para mostrar la dirección visual, jugable y narrativa del proyecto. No representa una versión final comercial.
-                  </p>
-
-                  <div className="space-y-2 mb-6">
-                    <span className="font-mono text-[9px] text-slate-400 uppercase tracking-wider block font-bold">MODOS INCLUIDOS:</span>
-                    
-                    <div className="bg-[#030712]/60 border border-white/5 p-2.5 rounded-xl">
-                      <span className="font-mono text-[9px] text-cyan-400 font-bold block mb-0.5">1. RED VITAL (Demo Ready)</span>
-                      <p className="font-sans text-[10.5px] text-slate-400 leading-relaxed">
-                        Misión principal de evolución ORBI. Recolecta energía, crece fase por fase, purifica zonas y enfrenta amenazas Blackout.
-                      </p>
-                    </div>
-
-                    <div className="bg-[#030712]/60 border border-white/5 p-2.5 rounded-xl">
-                      <span className="font-mono text-[9px] text-purple-400 font-bold block mb-0.5">2. SUPERVIVENCIA NEXUS (Demo Ready)</span>
-                      <p className="font-sans text-[10.5px] text-slate-400 leading-relaxed">
-                        Modo infinito de resistencia contra anti-energías y amenazas Blackout. Sobrevive, evoluciona y supera récords.
-                      </p>
-                    </div>
-
-                    <div className="bg-[#030712]/60 border border-white/5 p-2.5 rounded-xl">
-                      <span className="font-mono text-[9px] text-amber-400 font-bold block mb-0.5">3. NEXUS ASSAULT (Demo Ready)</span>
-                      <p className="font-sans text-[10.5px] text-slate-400 leading-relaxed">
-                        Modo roguelite de salas, núcleos elementales, portales dimensionales, oleadas, descansos y progresión táctica.
-                      </p>
-                    </div>
-
-                    <div className="bg-[#030712]/60 border border-white/5 p-2.5 rounded-xl">
-                      <span className="font-mono text-[9px] text-emerald-400 font-bold block mb-0.5">4. VITAL FLOW (Experimental Playable / Demo Lab)</span>
-                      <p className="font-sans text-[10.5px] text-slate-400 leading-relaxed">
-                        Modo inspirado en la viborita clásica, reinterpretado con estética ORBI, crecimiento energético, auto-colisión y desafío de flujo continuo.
-                      </p>
-                    </div>
-
-                    <div className="bg-[#030712]/60 border border-white/5 p-3 rounded-xl flex items-center justify-between mt-3">
-                      <div>
-                        <span className="font-mono text-[9px] text-slate-400 font-bold block">PUNTAJE MÁXIMO LOCAL</span>
-                        <span className="font-mono text-xs font-bold text-yellow-400 mt-0.5 block">
-                          {stats.highScore} PTS
-                        </span>
-                      </div>
-                      {bestDemoRun && (
-                        <div className="text-right">
-                          <span className="font-mono text-[9px] text-slate-400 font-bold block">RANGO LOGRADO</span>
-                          <span className="font-mono text-xs font-bold text-cyan-400 mt-0.5 block">
-                            RANGO {bestDemoRun.rank === 'ORBI_PRIME' ? 'PRIME' : bestDemoRun.rank}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Reset button inside About modal */}
-                  <div className="border-t border-slate-500/10 pt-4 flex justify-between items-center">
-                    <span className="text-[10px] text-slate-500 font-sans">¿Deseas reiniciar tu progreso?</span>
-                    <button
-                      onClick={() => setShowResetConfirm(true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-950/20 hover:bg-rose-900/40 border border-rose-500/20 hover:border-rose-500/40 text-rose-400 font-mono text-[10px] rounded-lg duration-150 cursor-pointer active:scale-95"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> RESTABLECER
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {showModeGuideModal && (
-              <div className="absolute inset-0 z-50 bg-[#020617ef] backdrop-blur-2xl flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-                <div className="relative w-full max-w-2xl bg-[#050b18]/95 border border-emerald-500/30 rounded-2xl p-6 text-left shadow-[0_0_50px_rgba(16,185,129,0.15)] overflow-y-auto max-h-[90vh]">
-                  {/* Close button */}
-                  <button
-                    onClick={() => setShowModeGuideModal(false)}
-                    className="absolute top-4 right-4 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg p-1 transition duration-150 cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-
-                  <div className="flex items-center gap-2 mb-4">
-                    <HelpCircle className="w-5 h-5 text-emerald-400 animate-pulse" />
-                    <span className="font-mono text-[10px] text-emerald-400 font-bold uppercase tracking-widest">
-                      Guía del Sistema Orbi
-                    </span>
-                  </div>
-
-                  <h3 className="font-display font-black text-xl text-white tracking-wide mb-1">
-                    ¿QUÉ MODO DE JUEGO ELEGIR?
-                  </h3>
-                  <p className="font-sans text-[11.5px] text-slate-400 leading-relaxed mb-6">
-                    ORBI NEXUS SERPENT ofrece tres modalidades de juego distintas diseñadas para diferentes estilos y de acuerdo a tu nivel de experiencia. Compara sus características a continuación:
-                  </p>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                    {/* RED VITAL DETAILS */}
-                    <div className="bg-[#030712]/60 border border-cyan-500/10 p-4 rounded-xl flex flex-col justify-between">
-                      <div>
-                        <span className="font-mono text-[8px] font-bold text-cyan-400 bg-cyan-950/40 border border-cyan-500/20 px-1.5 py-0.5 rounded uppercase block w-max mb-2">
-                          Misión principal
-                        </span>
-                        <h4 className="font-display font-bold text-sm text-slate-100">RED VITAL</h4>
-                        <p className="text-[10.5px] text-slate-400 mt-2 font-sans leading-relaxed">
-                          Objetivo cerrado, evolución guiada, derrota al Sentinel.
-                        </p>
-                        <div className="mt-3 space-y-1.5 text-[9.5px] font-mono text-slate-400">
-                          <div className="flex items-start gap-1">
-                            <span className="text-cyan-400">•</span>
-                            <span>Progresión guiada de Spark a Guardian</span>
-                          </div>
-                          <div className="flex items-start gap-1">
-                            <span className="text-cyan-400">•</span>
-                            <span>Purificación de zonas Blackout</span>
-                          </div>
-                          <div className="flex items-start gap-1">
-                            <span className="text-cyan-400">•</span>
-                            <span>Encuentro final con Sentinel</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-4 pt-2 border-t border-white/5 text-[9px] font-mono text-slate-500">
-                        DIFICULTAD: <span className="text-green-400 font-bold">RECOMENDADO</span>
-                      </div>
-                    </div>
-
-                    {/* SUPERVIVENCIA NEXUS DETAILS */}
-                    <div className="bg-[#030712]/60 border border-purple-500/10 p-4 rounded-xl flex flex-col justify-between">
-                      <div>
-                        <span className="font-mono text-[8px] font-bold text-purple-400 bg-purple-950/40 border border-purple-500/20 px-1.5 py-0.5 rounded uppercase block w-max mb-2">
-                          Arcade infinito
-                        </span>
-                        <h4 className="font-display font-bold text-sm text-slate-100">SUPERVIVENCIA NEXUS</h4>
-                        <p className="text-[10.5px] text-slate-400 mt-2 font-sans leading-relaxed">
-                          Sin final fijo, dificultad progresiva, busca tu récord personal.
-                        </p>
-                        <div className="mt-3 space-y-1.5 text-[9.5px] font-mono text-slate-400">
-                          <div className="flex items-start gap-1">
-                            <span className="text-purple-400">•</span>
-                            <span>Escalamiento de corrupción</span>
-                          </div>
-                          <div className="flex items-start gap-1">
-                            <span className="text-purple-400">•</span>
-                            <span>Resistencia sin límite temporal</span>
-                          </div>
-                          <div className="flex items-start gap-1">
-                            <span className="text-purple-400">•</span>
-                            <span>Récords de puntuación máxima</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-4 pt-2 border-t border-white/5 text-[9px] font-mono text-slate-500">
-                        DIFICULTAD: <span className="text-yellow-400 font-bold">ESCALABLE</span>
-                      </div>
-                    </div>
-
-                    {/* NEXUS ASSAULT DETAILS */}
-                    <div className="bg-[#030712]/60 border border-amber-500/10 p-4 rounded-xl flex flex-col justify-between">
-                      <div>
-                        <span className="font-mono text-[8px] font-bold text-amber-400 bg-amber-950/40 border border-amber-500/20 px-1.5 py-0.5 rounded uppercase block w-max mb-2">
-                          Roguelite experimental
-                        </span>
-                        <h4 className="font-display font-bold text-sm text-slate-100">NEXUS ASSAULT</h4>
-                        <p className="text-[10.5px] text-slate-400 mt-2 font-sans leading-relaxed">
-                          Combate por salas, upgrades modulares, integración de núcleos.
-                        </p>
-                        <div className="mt-3 space-y-1.5 text-[9.5px] font-mono text-slate-400">
-                          <div className="flex items-start gap-1">
-                            <span className="text-amber-400">•</span>
-                            <span>Upgrades al limpiar salas de asalto</span>
-                          </div>
-                          <div className="flex items-start gap-1">
-                            <span className="text-amber-400">•</span>
-                            <span>Integración de núcleos elementales</span>
-                          </div>
-                          <div className="flex items-start gap-1">
-                            <span className="text-amber-400">•</span>
-                            <span>Vulnerabilidad en cabeza y cola</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-4 pt-2 border-t border-white/5 text-[9px] font-mono text-slate-500">
-                        DIFICULTAD: <span className="text-rose-400 font-bold">DESAFIANTE</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Informative footer */}
-                  <div className="border-t border-slate-500/10 pt-4 flex justify-between items-center text-[10px] text-slate-500 font-mono">
-                    <span>SELECCIÓN DE PROTOCOLO JUGABLE</span>
-                    <span>v1.1.3D</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {showCreditsModal && (
-              <div className="absolute inset-0 z-50 bg-[#020617ef] backdrop-blur-2xl flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-                <div className="relative w-full max-w-md bg-[#050b18]/95 border border-purple-500/30 rounded-2xl p-6 text-left shadow-[0_0_50px_rgba(124,77,255,0.15)] overflow-y-auto max-h-[90vh]">
-                  {/* Close button */}
-                  <button
-                    onClick={() => setShowCreditsModal(false)}
-                    className="absolute top-4 right-4 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg p-1 transition duration-150 cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-
-                  <div className="flex items-center gap-2 mb-4">
-                    <Crown className="w-5 h-5 text-purple-400" />
-                    <span className="font-mono text-[10px] text-purple-400 font-bold uppercase tracking-widest">
-                      Créditos Oficiales
-                    </span>
-                  </div>
-
-                  <h3 className="font-display font-black text-xl text-white tracking-wide mb-1">
-                    ORBI NEXUS SERPENT
-                  </h3>
-                  <span className="font-mono text-[9.5px] text-slate-400 block mb-5 uppercase tracking-wider">
-                    Una creación del universo ORBI Ecosystem
-                  </span>
-
-                  <div className="space-y-4 font-mono text-xs text-slate-300">
-                    <div className="border-l-2 border-purple-500/30 pl-3 py-0.5">
-                      <span className="text-slate-500 text-[9px] block uppercase">CONCEPTO & DIRECCIÓN CREATIVA</span>
-                      <span className="font-bold text-slate-200">Víctor Marcel León Pacheco</span>
-                      <p className="text-slate-400 text-[10px] leading-relaxed mt-1">
-                        Creador de la visión, dirección artística, diseño original de mecánicas de juego, validación, narrativa del universo ORBI y evolución del proyecto.
-                      </p>
-                    </div>
-
-                    <div className="border-l-2 border-cyan-500/30 pl-3 py-0.5">
-                      <span className="text-slate-500 text-[9px] block uppercase">CO-DISEÑO CONCEPTUAL</span>
-                      <span className="font-bold text-slate-200">ChatGPT / OpenAI</span>
-                      <p className="text-slate-400 text-[10px] leading-relaxed mt-1">
-                        Arquitectura de sistemas, documentación técnica, prompts maestros, balance funcional y asistencia creativa continua.
-                      </p>
-                    </div>
-
-                    <div className="border-l-2 border-yellow-500/30 pl-3 py-0.5">
-                      <span className="text-slate-500 text-[9px] block uppercase">IMPLEMENTACIÓN ASISTIDA</span>
-                      <span className="font-bold text-slate-200">Google AI Studio</span>
-                      <p className="text-slate-400 text-[10px] leading-relaxed mt-1">
-                        Generación y refactorización de código, integración técnica, depuración, optimización de renderizado y compilación de build.
-                      </p>
-                    </div>
-
-                    <div className="border-l-2 border-emerald-500/30 pl-3 py-0.5">
-                      <span className="text-slate-500 text-[9px] block uppercase">ECOSISTEMA</span>
-                      <span className="font-bold text-slate-200">ORBI Ecosystem</span>
-                      <span className="text-slate-400 block text-[10px] mt-0.5">Plataforma Cósmica de Evolución e Integración Vital</span>
-                    </div>
-
-                    <div className="border-l-2 border-slate-500/30 pl-3 py-0.5">
-                      <span className="text-slate-500 text-[9px] block uppercase">AÑO DE ESTABILIZACIÓN</span>
-                      <span className="font-bold text-slate-200">2026</span>
-                    </div>
-
-                    <div className="border-l-2 border-indigo-500/30 pl-3 py-0.5">
-                      <span className="text-slate-500 text-[9px] block uppercase">BETA TESTING & FEEDBACK</span>
-                      <span className="font-bold text-slate-200">Pruebas & Validación de Demo</span>
-                      <p className="text-slate-400 text-[10px] leading-relaxed mt-1">
-                        Gracias a los beta testers que participarán en la validación temprana de esta demo, aportando observaciones, pruebas de usabilidad, reportes de errores y feedback para mejorar la experiencia final.
-                      </p>
-                      <div className="text-[10px] font-bold text-indigo-400 mt-1 uppercase">
-                        Beta testers: Próximamente
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-slate-500/10 pt-4 mt-6 text-center space-y-1 font-mono text-[9px] text-slate-500">
-                    <div>
-                      © 2026 ORBI Ecosystem. Todos los derechos reservados.
-                    </div>
-                    <div className="text-[8px] leading-normal uppercase">
-                      © 2026 ORBI Ecosystem · Concepto y dirección: Víctor Marcel León Pacheco · Co-diseño: ChatGPT / OpenAI · Implementación asistida: Google AI Studio
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {showResetConfirm && (
-              <div className="absolute inset-0 z-55 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-                <div className="w-full max-w-xs bg-[#0b0c16] border border-rose-500/40 rounded-xl p-5 text-center shadow-[0_0_30px_rgba(239,68,68,0.2)]">
-                  <div className="w-12 h-12 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center mx-auto mb-3">
-                    <Trash2 className="w-6 h-6 text-rose-500" />
-                  </div>
-                  
-                  <h4 className="font-mono text-sm font-bold text-white uppercase tracking-wider mb-2">
-                    ¿Confirmar purga total?
-                  </h4>
-                  
-                  <p className="font-sans text-xs text-slate-400 leading-relaxed mb-5">
-                    Esta acción restablecerá permanentemente tu puntaje máximo local, tutorial e historial. No se puede revertir.
-                  </p>
-                  
-                  <div className="flex gap-3 justify-center font-mono text-[11px]">
-                    <button
-                      onClick={() => setShowResetConfirm(false)}
-                      className="px-4 py-2 bg-slate-900 border border-slate-700/50 hover:bg-slate-800 text-slate-300 rounded-lg duration-150 cursor-pointer"
-                    >
-                      CANCELAR
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleResetLocalData();
-                        setShowResetConfirm(false);
-                        setShowAboutModal(false);
-                      }}
-                      className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg duration-150 font-bold cursor-pointer"
-                    >
-                      PURGAR DATOS
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <>
+          <Home
+            wide={dimensions.width > dimensions.height * 1.05} last={{ mode: lastPlay.mode, guardian: GUARDIAN_THEMES[lastPlay.guardian].name.replace(/^Orbi /i, '') }}
+            best={modeRecords()} daily={today} dailyBest={dailyLog.best[today.day]} dailyTries={dailyLog.tries[today.day] ?? 0} toggles={shellToggles}
+            view={homeView} setView={setHomeView} sheet={homeSheet} setSheet={setHomeSheet}
+            onPlay={() => { enterFullscreen(); playLast(); }}
+            onPick={m => { setGameMode(m); setGameState('CHOOSE'); }}
+            onDaily={() => { setHomeSheet(null); enterFullscreen(); playDaily(); }}
+            onCodex={() => setShowCodex(true)} onReset={handleResetLocalData}
+            onLessons={() => { learnedRef.current = []; safeSetLocalStorage(COACH_KEY, '[]'); }}
+          />
+          {dailyResult && <DailyResultPanel result={dailyResult.result} isBest={dailyResult.best} onRetry={playDaily} onClose={() => setDailyResult(null)} />}
+          {showCodex && <SerpentCodex codex={codexRef.current} onClose={() => setShowCodex(false)} />}
+        </>
       )}
 
-      {/* ========================================================
-          SCREEN OVERLAY: GUARDIAN CHOICE SELECTION SCREEN
-          ======================================================== */}
       {gameState === 'CHOOSE' && (
-        <div className="orbi-guardian-choose orbi-guardian-choose-compact absolute inset-0 z-45 p-3 sm:p-4 flex flex-col justify-center gap-2 overflow-y-auto animate-fade-in">
-          
-          <div className="absolute w-[400px] h-[400px] -top-20 -left-20 rounded-full bg-cyan-600/5 blur-[100px] pointer-events-none" />
-          <div className="absolute w-[400px] h-[400px] -bottom-20 -right-20 rounded-full bg-indigo-600/5 blur-[100px] pointer-events-none" />
-
-          {/* Header */}
-          <div className="orbi-choose-head relative z-10 text-center max-w-3xl mx-auto">
-            <span className="orbi-choose-tag font-mono text-[10px] text-cyan-400 uppercase tracking-widest bg-cyan-950/30 px-2.5 py-1 border border-cyan-505/20 rounded">
-              SALA DE ENLACE · GUARDIANES ENERGÉTICOS
-            </span>
-            <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-wider mt-1">
-              ELIGE TU SERPIENTE
-            </h2>
-            <p className="orbi-choose-note text-[10px] text-slate-400 mt-1 leading-relaxed">
-              Cada energía transforma tu estrategia. Examina los poderes pasivos y activos antes de despertar tu núcleo.
-            </p>
-          </div>
-
-          {/* ASSAULT-RV-02H: nine-guardian cinematic gallery. */}
-          <div className="orbi-guardian-showcase relative z-10 w-full max-w-[1450px] mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1.17fr)_minmax(0,1fr)] gap-2 my-1">
-            <div
-              className={'orbi-guardian-stage orbi-guardian-' + selectedGuardian.toLowerCase() + ' relative rounded-xl border border-white/20 overflow-hidden min-h-[190px] sm:min-h-[250px] flex items-center justify-center'}
-            >
-              <div className="orbi-guardian-stage-bg" aria-hidden="true" />
-              <div className="orbi-guardian-stage-rings" aria-hidden="true" />
-              <div className="orbi-guardian-stage-top absolute top-4 left-4 right-4 z-10 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono uppercase tracking-[0.19em] text-white/75">NÚCLEO ENERGÉTICO · VISTA ARTÍSTICA</span>
-                <span className="text-[10px] font-mono uppercase tracking-wider text-white/80">{GUARDIAN_THEMES[selectedGuardian].element}</span>
-              </div>
-              <GuardianSerpentCanvas guardianId={selectedGuardian} className="absolute inset-0 w-full h-full" />
-              <div className="orbi-guardian-stage-bottom absolute bottom-3 left-4 right-4 z-10 flex items-center justify-between gap-2">
-                <span className="font-display tracking-[0.2em] text-sm font-black text-white">{selectedGuardian}</span>
-                <span className="text-[10px] font-mono tracking-wide text-slate-300">ORBI · ENLACE LISTO</span>
-              </div>
-            </div>
-            <div className="orbi-guardian-dossier rounded-xl border border-cyan-400/25 p-3 sm:p-4 flex flex-col justify-center min-w-0">
-              <span className="font-mono text-xs uppercase tracking-[0.22em] text-cyan-300">GUARDIÁN SELECCIONADO</span>
-              <h3 className="font-display text-xl sm:text-2xl font-black text-white mt-1">{GUARDIAN_THEMES[selectedGuardian].name}</h3>
-              <p className={'font-mono uppercase text-xs tracking-[0.16em] mt-1 ' + GUARDIAN_THEMES[selectedGuardian].textColor}>
-                {GUARDIAN_THEMES[selectedGuardian].element}
-              </p>
-              <p className="text-slate-200 text-xs leading-relaxed mt-2">{GUARDIAN_THEMES[selectedGuardian].description}</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                <div className="rounded-xl border border-amber-400/25 bg-amber-950/20 p-2">
-                  <span className="block text-amber-300 font-mono text-[10px] tracking-wider mb-1">HABILIDAD PASIVA</span>
-                  <strong className="text-white text-sm">{GUARDIAN_THEMES[selectedGuardian].passiveName}</strong>
-                  <p className="text-slate-300 text-[10px] leading-relaxed mt-1">{GUARDIAN_THEMES[selectedGuardian].passiveDescription}</p>
-                </div>
-                <div className="rounded-xl border border-cyan-400/25 bg-cyan-950/20 p-2">
-                  <span className="block text-cyan-300 font-mono text-[10px] tracking-wider mb-1">HABILIDAD ACTIVA</span>
-                  <strong className="text-white text-sm">{GUARDIAN_THEMES[selectedGuardian].abilityName}</strong>
-                  <p className="text-slate-300 text-xs leading-relaxed mt-2">{GUARDIAN_THEMES[selectedGuardian].abilityDescription}</p>
-                </div>
-              </div>
-              <div className="orbi-choose-mods mt-2 rounded-lg border border-white/10 bg-white/5 p-2">
-                <span className="font-mono uppercase tracking-widest text-[10px] text-slate-400">MODIFICADORES BASE DE ESTE GUARDIÁN</span>
-                <div className="grid grid-cols-3 gap-2 text-center mt-2 font-mono">
-                  <div><span className="text-[10px] text-slate-400 block">VELOCIDAD</span><strong className="text-white text-sm">x{GUARDIAN_THEMES[selectedGuardian].speedModifier.toFixed(2)}</strong></div>
-                  <div><span className="text-[10px] text-slate-400 block">ENERGÍA</span><strong className="text-white text-sm">x{GUARDIAN_THEMES[selectedGuardian].energyModifier.toFixed(2)}</strong></div>
-                  <div><span className="text-[10px] text-slate-400 block">RESISTENCIA</span><strong className="text-white text-sm">x{GUARDIAN_THEMES[selectedGuardian].resistanceModifier.toFixed(2)}</strong></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div
-            className="orbi-guardian-choice-grid relative z-10 w-full max-w-[1450px] mx-auto grid grid-cols-3 gap-1.5 sm:gap-2 my-1"
-            role="group"
-            aria-label="Elegir guardián energético"
-          >
-            {Object.values(GUARDIAN_THEMES).map(theme => (
-              <button
-                type="button"
-                key={theme.id}
-                aria-pressed={selectedGuardian === theme.id}
-                onClick={() => setSelectedGuardian(theme.id)}
-                className={'orbi-guardian-choice orbi-guardian-' + theme.id.toLowerCase() + ' rounded-lg border px-2 py-1 flex flex-row items-center justify-center gap-1.5 cursor-pointer transition-all ' +
-                  (selectedGuardian === theme.id ? 'orbi-guardian-choice-selected border-cyan-300 bg-cyan-950/60' : 'border-white/15 bg-slate-950/75 hover:border-cyan-400/50')}
-              >
-                <span className="orbi-guardian-token" aria-hidden="true">{GUARDIAN_SIGILS[theme.id]}</span>
-                <strong className="text-white text-[10px] sm:text-xs truncate">{phone === 'none' ? theme.name : theme.name.replace(/^Orbi /i, '')}</strong>
-                <span className="sr-only">{theme.element}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Footer Navigation */}
-          <div className="orbi-choose-foot relative z-10 flex flex-row gap-2 items-center justify-between max-w-4xl mx-auto w-full border-t border-cyan-400/20 pt-2">
-            <button
-              onClick={handleReturnToMain}
-              className="px-4 py-2 bg-transparent border border-white/10 rounded-xl text-slate-400 text-xs font-mono tracking-widest uppercase hover:text-white hover:bg-white/5 duration-150 cursor-pointer w-full sm:w-auto"
-            >
-              {phone === 'none' ? 'VOLVER AL INICIO' : 'VOLVER'}
-            </button>
-            <button
-              onClick={() => handleStartPlaying(selectedGuardian)}
-              className="px-5 py-2 bg-gradient-to-r from-cyan-600 to-indigo-600 border border-cyan-400/20 rounded-xl text-white text-xs font-mono tracking-widest font-bold uppercase hover:from-cyan-500 hover:to-indigo-500 active:scale-95 cursor-pointer duration-150 w-full sm:w-auto"
-            >
-              {phone === 'none' ? 'CONFIRMAR GUARDIÁN · DESPERTAR NÚCLEO' : 'CONFIRMAR Y JUGAR'}
-            </button>
-          </div>
-        </div>
+        <Hangar mode={gameMode} themes={GUARDIAN_THEMES} selected={selectedGuardian} onSelect={setSelectedGuardian}
+          onBack={() => { setHomeView('modes'); handleReturnToMain(); }} onPlay={() => { enterFullscreen(); handleStartPlaying(selectedGuardian); }} />
       )}
 
       {/* ========================================================
@@ -20933,656 +19795,17 @@ export default function NexusSerpentDemo() {
       {gameState === 'PAUSED' && (
         <PauseMenu
           note={dailyRef.current ? 'Desafío del día en curso. Si sales, el intento no cuenta.' : gameMode === 'nexus_assault' ? `Sala ${run?.roomIndex ?? 1} de Nexus Assault.` : 'Tu partida te espera.'}
-          toggles={[
-            { label: 'Sonido', on: soundEnabled, set: () => setSoundEnabled(!soundEnabled) },
-            { label: 'Música', on: musicEnabled, set: () => { safeSetLocalStorage('orbi_music', musicEnabled ? 'off' : 'on'); setMusicEnabled(!musicEnabled); } },
-            { label: 'Vibración', on: hapticsOn, set: () => { safeSetLocalStorage('orbi_haptics', hapticsOn ? 'off' : 'on'); setHapticsOn(!hapticsOn); } }
-          ]}
+          mode={gameMode} toggles={shellToggles}
           onResume={handleResumePlay}
           onRestart={() => (dailyRef.current ? playDaily() : handleStartPlaying(selectedGuardian))}
           onGuardian={() => { dailyRef.current = null; handleBackToSelect(); }}
-          onMenu={() => { dailyRef.current = null; handleReturnToMain(); }}
+          onMenu={() => { dailyRef.current = null; setHomeView('cover'); handleReturnToMain(); }}
         />
       )}
 
-      {/* ========================================================
-          SCREEN OVERLAY: VICTORY SCREEN (NEXUS STABILIZED)
-          ======================================================== */}
-      {gameState === 'VICTORY' && endGameStats && (
-        <div className="orbi-end absolute inset-0 z-40 bg-[#020512f5] backdrop-blur-2xl flex flex-col justify-center items-center p-4 sm:p-6 overflow-y-auto animate-fade-in">
-          
-          {/* Atmospheric background glows */}
-          <div className="absolute w-[500px] h-[500px] rounded-full bg-emerald-500/5 blur-[130px] pointer-events-none -top-20" />
-          <div className="absolute w-[400px] h-[400px] rounded-full bg-cyan-500/10 blur-[110px] pointer-events-none -bottom-20" />
-
-          <div className="relative max-w-4xl w-full bg-[#030715]/95 border border-cyan-500/25 rounded-3xl p-6 sm:p-8 shadow-[0_0_50px_rgba(34,211,238,0.2)] flex flex-col items-center">
-            
-            {/* Crown/Crown Sparkles Header */}
-            <div className="w-14 h-14 rounded-full bg-cyan-950/55 border border-cyan-400/40 text-cyan-400 flex items-center justify-center mb-4 shadow-[0_0_20px_rgba(34,211,238,0.25)] animate-bounce">
-              <Crown className="w-7 h-7" />
-            </div>
-
-            <h1 className="font-display font-black text-3xl sm:text-4xl text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-indigo-400 tracking-widest text-center uppercase">
-              NEXUS ESTABILIZADO
-            </h1>
-            <p className="font-mono text-[10px] text-cyan-400 uppercase tracking-widest font-semibold mt-1">
-              LA RED VITAL EN EL SECTOR RESPIRA DE NUEVO
-            </p>
-
-            <div className="w-36 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-500/45 to-transparent my-4" />
-
-            {/* Layout Grid: Stats, Rank, Checklist */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 w-full mt-2">
-              
-              {/* Left Column: Grade Card & Historical Record */}
-              <div className="md:col-span-4 flex flex-col gap-4">
-                
-                {/* Visual Rank Plate */}
-                <div className="bg-slate-950/75 border border-white/5 rounded-2xl p-5 flex flex-col items-center justify-center text-center relative overflow-hidden h-full">
-                  <span className="font-mono text-[10px] text-slate-500 tracking-widest uppercase">CALIFICACIÓN</span>
-                  
-                  {/* Huge Grade Emblem */}
-                  <div className="my-3 relative">
-                    <span className={`text-5xl sm:text-6xl font-display font-black tracking-tighter ${
-                      calculateDemoRank(endGameStats) === 'ORBI_PRIME' ? 'text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 via-yellow-400 to-amber-500 drop-shadow-[0_0_15px_rgba(251,191,36,0.5)]' :
-                      calculateDemoRank(endGameStats) === 'S' ? 'text-cyan-400 drop-shadow-[0_0_12px_rgba(34,211,238,0.4)]' :
-                      calculateDemoRank(endGameStats) === 'A' ? 'text-violet-400' :
-                      calculateDemoRank(endGameStats) === 'B' ? 'text-sky-400' : 'text-slate-400'
-                    }`}>
-                      {calculateDemoRank(endGameStats) === 'ORBI_PRIME' ? 'PRIME' : calculateDemoRank(endGameStats)}
-                    </span>
-                  </div>
-
-                  <span className="font-mono text-[9px] text-slate-300 uppercase tracking-widest bg-cyan-950/45 border border-cyan-500/10 px-2.5 py-1 rounded">
-                    {calculateDemoRank(endGameStats) === 'ORBI_PRIME' ? 'ORBI PRIME' :
-                     calculateDemoRank(endGameStats) === 'S' ? 'CANDIDATO A PRIME' :
-                     calculateDemoRank(endGameStats) === 'A' ? 'SOLAR GUARDIAN' :
-                     calculateDemoRank(endGameStats) === 'B' ? 'NEXUS STABILIZER' :
-                     'SPARK SURVIVOR'}
-                  </span>
-
-                  <p className="text-[10px] text-slate-400 leading-normal mt-3 px-2 max-w-[180px]">
-                    {calculateDemoRank(endGameStats) === 'ORBI_PRIME' ? 'Pureza solar absoluta. Sentinel purgado a la perfección sin recibir daño directo.' :
-                     calculateDemoRank(endGameStats) === 'S' ? 'Excelente modulación energética. Flujo de plasma de nivel superior.' :
-                     calculateDemoRank(endGameStats) === 'A' ? 'Desempeño sobresaliente resguardando los nodos de energía solar.' :
-                     calculateDemoRank(endGameStats) === 'B' ? 'Estabilización del núcleo completada exitosamente.' :
-                     'Superviviente elemental. Modulación mínima de plasma estabilizada.'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Middle Column: Detailed Session Stats */}
-              <div className="md:col-span-5 bg-slate-950/75 border border-white/5 rounded-2xl p-5 flex flex-col">
-                <span className="font-mono text-[10px] text-slate-500 tracking-widest uppercase mb-4 pb-1.5 border-b border-white/5">
-                  MÉTRICAS DE RENDIMIENTO
-                </span>
-
-                <div className="flex flex-col gap-2.5 font-mono text-xs text-slate-300">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">PUNTAJE LOGRADO:</span>
-                    <span className="text-yellow-400 font-bold text-right">{endGameStats.score} PTS</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">TIEMPO TOTAL:</span>
-                    <span className="text-slate-100 font-bold text-right">
-                      {Math.floor(endGameStats.totalTimeSeconds / 60)}:{(endGameStats.totalTimeSeconds % 60).toString().padStart(2, '0')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">COMBO MÁXIMO:</span>
-                    <span className="text-[#fbbf24] font-bold text-right">x{endGameStats.maxCombo}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">ZONAS PURIFICADAS:</span>
-                    <span className="text-emerald-400 font-bold text-right">{endGameStats.zonesPurified} / 2</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">OLEADAS SOBREVIVIDAS:</span>
-                    <span className="text-indigo-400 font-bold text-right">{endGameStats.surgesSurvived}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 text-left">CENTINELA DERROTADO:</span>
-                    <span className={endGameStats.sentinelPurged ? 'text-green-400 font-bold text-right' : 'text-slate-400 text-right'}>
-                      {endGameStats.sentinelPurged ? 'SÍ' : 'NO'}
-                    </span>
-                  </div>
-                  {endGameStats.sentinelPurged && (
-                    <div className="flex justify-between text-[10.5px] bg-cyan-950/30 border border-cyan-500/10 p-1.5 rounded mt-0.5">
-                      <span className="text-cyan-400 text-left">PURGA PERFECTA DEL CENTINELA:</span>
-                      <span className={endGameStats.perfectSentinelPurge ? 'text-yellow-400 font-bold text-right' : 'text-slate-400 text-right'}>
-                        {endGameStats.perfectSentinelPurge ? 'LOGRADO (+1500)' : 'NO LOGRADO'}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between border-t border-white/5 pt-2 mt-1">
-                    <span className="text-slate-500 text-left">DAÑO RECIBIDO:</span>
-                    <span className={`text-right font-bold ${endGameStats.damageTaken < 50 ? 'text-green-400' : endGameStats.damageTaken < 100 ? 'text-amber-400' : 'text-red-400'}`}>
-                      {endGameStats.damageTaken} HP
-                    </span>
-                  </div>
-                </div>
-
-                {/* Best Run Box inside metrics column */}
-                {bestDemoRun && (
-                  <div className="mt-4 pt-3 border-t border-white/5 text-[10px] font-mono flex items-center justify-between text-slate-400">
-                    <span>MÁXIMO DE RED VITAL HISTÓRICO:</span>
-                    <span className="text-[#fbbf24] font-bold">
-                      {bestDemoRun.score} PTS (RANGO {bestDemoRun.rank === 'ORBI_PRIME' ? 'PRIME' : bestDemoRun.rank})
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Right Column: Objectives completed verification list */}
-              <div className="md:col-span-3 bg-slate-950/75 border border-white/5 rounded-2xl p-5 flex flex-col">
-                <span className="font-mono text-[10px] text-slate-500 tracking-widest uppercase mb-4 pb-1.5 border-b border-white/5">
-                  OBJETIVOS DE SECTOR
-                </span>
-
-                <div className="flex flex-col gap-3.5">
-                  {objectives.map((obj) => (
-                    <div key={obj.id} className="flex gap-2 items-start text-left">
-                      <div className="w-4 h-4 rounded-full border border-emerald-500 bg-emerald-950/40 text-emerald-400 flex items-center justify-center shrink-0 mt-0.5 font-mono text-[9px] font-bold">
-                        ✓
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="text-[10.5px] font-mono text-slate-300 font-bold leading-tight">
-                          {obj.label}
-                        </span>
-                        <span className="text-[8.5px] font-sans text-slate-400 mt-0.5 leading-tight">
-                          {obj.description}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Action Buttons Footer */}
-            <div className="flex flex-col sm:flex-row gap-4 w-full mt-8 border-t border-white/5 pt-6 max-w-2xl justify-center">
-              <button
-                onClick={() => {
-                  setGameMode('demo');
-                  handleStartPlaying(selectedGuardian);
-                }}
-                className="px-6 py-3 bg-transparent border border-cyan-500/30 text-cyan-400 hover:text-white hover:bg-cyan-950/20 text-xs font-mono tracking-widest font-bold uppercase rounded-xl active:scale-95 duration-150 cursor-pointer"
-              >
-                REINICIAR RED VITAL
-              </button>
-              
-              <button
-                onClick={() => {
-                  const core = stateRef.current;
-                  core.gameMode = 'infinite';
-                  setGameMode('infinite');
-                  core.victoryTriggered = false;
-                  core.victoryDelayTimer = 0;
-                  core.player.energy = 100; // Refill vital charge!
-                  
-                  setGameState('PLAYING');
-                  setShowInfiniteBanner(true);
-                  setTimeout(() => setShowInfiniteBanner(false), 4500);
-                }}
-                className="px-6 py-3 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 border border-emerald-400/20 text-white text-xs font-mono tracking-widest font-bold uppercase rounded-xl active:scale-95 duration-150 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.2)]"
-              >
-                MODO INFINITO (CONTINUAR)
-              </button>
-
-              <button
-                onClick={handleReturnToMain}
-                className="px-6 py-3 bg-transparent border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 text-xs font-mono tracking-widest uppercase rounded-xl duration-150 cursor-pointer"
-              >
-                VOLVER AL INICIO
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================
-          SCREEN OVERLAY: GAME OVER COVER SCREEN
-          ======================================================== */}
-      {gameState === 'GAMEOVER' && (
-        gameMode === 'infinite' && survivalSummary ? (
-          <div className="orbi-end absolute inset-0 z-40 bg-slate-950/95 backdrop-blur-3xl flex flex-col justify-center items-center p-4 sm:p-6 text-center animate-fade-in overflow-y-auto">
-            {/* Ambient Purple/Red Glow behind */}
-            <div className="absolute w-[450px] h-[450px] rounded-full bg-purple-950/15 blur-[120px] pointer-events-none" />
-            <div className="absolute w-[250px] h-[250px] rounded-full bg-rose-950/10 blur-[80px] pointer-events-none" />
-
-            <div className="relative max-w-lg w-full bg-[#0a0512]/90 border border-purple-500/30 px-6 sm:px-8 py-7 sm:py-8 rounded-2xl shadow-[0_0_35px_rgba(168,85,247,0.25)] flex flex-col items-center">
-              {/* Core Purgado Indicator */}
-              <div className="w-12 h-12 rounded-full bg-purple-950/60 border border-purple-500/40 text-purple-400 flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(168,85,247,0.3)]">
-                <Skull className="w-6 h-6 text-purple-400" />
-              </div>
-
-              <h2 className="font-display font-black text-2xl tracking-wider text-purple-100 mb-1">
-                CONEXIÓN PURGADA
-              </h2>
-              <p className="font-mono text-[9px] text-purple-400 uppercase tracking-widest font-bold mb-4">
-                SUPERVIVENCIA NEXUS — SISTEMA COLAPSADO
-              </p>
-
-              {/* Danger / Cause of Death Badge */}
-              <div className="mb-5 bg-rose-950/50 border border-rose-500/30 px-3.5 py-1.5 rounded-lg flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                <span className="font-mono text-[9.5px] text-rose-300 font-bold uppercase tracking-wider">
-                  Causa de derrota: <strong className="text-white ml-1 font-black">{survivalSummary.cause}</strong>
-                </span>
-              </div>
-
-              {/* Performance metrics grid */}
-              <div className="w-full bg-slate-950/60 border border-white/5 p-4 sm:p-5 rounded-xl mb-6 font-mono text-xs flex flex-col gap-3.5">
-                
-                {/* Score Section */}
-                <div className="flex justify-between items-center border-b border-white/5 pb-2.5">
-                  <span className="text-slate-400 text-left uppercase text-[10px]">Puntos Logrados:</span>
-                  <div className="flex flex-col items-end">
-                    <span className="text-lg font-bold text-yellow-400">{survivalSummary.score} PTS</span>
-                    {bestSurvivalScore > 0 && survivalSummary.score >= bestSurvivalScore && (
-                      <span className="text-[7.5px] font-black text-emerald-400 bg-emerald-950/40 border border-emerald-500/20 px-1 py-0.5 rounded uppercase mt-0.5">✦ NUEVO RÉCORD DE PUNTOS</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Grid for key metrics */}
-                <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-[11px] border-b border-white/5 pb-3">
-                  {/* Time Alive with medal */}
-                  <div className="flex flex-col text-left">
-                    <span className="text-slate-500 text-[9px] uppercase">TIEMPO ACTIVO</span>
-                    <span className="text-white font-black text-sm flex items-center gap-1 mt-0.5">
-                      {(() => {
-                        const mm = Math.floor(survivalSummary.time / 60).toString().padStart(2, '0');
-                        const ss = Math.floor(survivalSummary.time % 60).toString().padStart(2, '0');
-                        return `${mm}:${ss}`;
-                      })()}
-                      {bestSurvivalTime > 0 && survivalSummary.time >= bestSurvivalTime && (
-                        <span className="text-[8px] font-bold text-emerald-400">✦</span>
-                      )}
-                    </span>
-                    {bestSurvivalTime > 0 && survivalSummary.time >= bestSurvivalTime && (
-                      <span className="text-[7px] text-emerald-400 font-bold uppercase tracking-tighter mt-0.5">NUEVA MEJOR MARCA</span>
-                    )}
-                  </div>
-
-                  {/* Max Threat Tier reached */}
-                  <div className="flex flex-col text-right">
-                    <span className="text-slate-500 text-[9px] uppercase">RATING AMENAZA MÁX</span>
-                    <span className="text-rose-400 font-black text-sm mt-0.5">
-                      TIER {(() => {
-                        const Roman = ["", "I", "II", "III", "IV", "V"];
-                        return Roman[survivalSummary.threat] || survivalSummary.threat;
-                      })()}
-                    </span>
-                    <span className="text-[8.5px] text-rose-500 font-bold uppercase truncate">
-                      {getSurvivalDifficultyProfile(survivalSummary.time).label}
-                    </span>
-                  </div>
-
-                  {/* Dominant Orbital */}
-                  <div className="flex flex-col text-left border-t border-white/5 pt-2">
-                    <span className="text-slate-500 text-[9px] uppercase">DOMINIO ORBITAL</span>
-                    <span className="text-fuchsia-400 font-black uppercase mt-0.5">
-                      {survivalSummary.dominantEnergy}
-                    </span>
-                  </div>
-
-                  {/* Max Evolution reached */}
-                  <div className="flex flex-col text-right border-t border-white/5 pt-2">
-                    <span className="text-slate-500 text-[9px] uppercase">MÁX EVOLUCIÓN</span>
-                    <span className="text-cyan-400 font-bold mt-0.5 truncate uppercase">
-                      {EVOLUTION_STAGES[survivalSummary.maxEvolution]?.displayName || survivalSummary.maxEvolution}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Sub-counters (defeated, completed) */}
-                <div className="orbi-tally grid grid-cols-3 gap-2 text-center text-slate-400 text-[10px]">
-                  <div className="bg-slate-900/40 p-2 rounded border border-white/5 flex flex-col justify-center">
-                    <span className="text-amber-400 font-black text-sm">{survivalSummary.serpentsDefeated}</span>
-                    <span className="text-[7.5px] text-slate-500 uppercase mt-0.5">ANTIS PURIFICADAS</span>
-                  </div>
-                  <div className="bg-slate-900/40 p-2 rounded border border-white/5 flex flex-col justify-center">
-                    <span className="text-rose-400 font-black text-sm">{survivalSummary.alphas}</span>
-                    <span className="text-[7.5px] text-slate-500 uppercase mt-0.5">ALFAS DESTRUIDAS</span>
-                  </div>
-                  <div className="bg-slate-900/40 p-2 rounded border border-white/5 flex flex-col justify-center">
-                    <span className="text-purple-400 font-black text-sm">{survivalSummary.events}</span>
-                    <span className="text-[7.5px] text-slate-500 uppercase mt-0.5">BLACKOUTS SUPERADOS</span>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Retry / Back to Choice Buttons */}
-              <button
-                onClick={() => handleStartPlaying(selectedGuardian)}
-                className="orbi-again w-full py-3 bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500 rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-95 active:scale-95 duration-150 font-black cursor-pointer mb-3 shadow-[0_0_20px_rgba(168,85,247,0.35)] text-white"
-              >
-                JUGAR OTRA VEZ
-              </button>
-              <button
-                onClick={handleBackToSelect}
-                className="w-full py-2.5 bg-transparent border border-white/10 rounded-xl text-xs font-mono tracking-widest uppercase hover:bg-white/5 cursor-pointer duration-150 text-slate-400"
-              >
-                SELECCIONAR GUARDIÁN
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="orbi-end absolute inset-0 z-40 bg-red-950/20 backdrop-blur-2xl flex flex-col items-center p-4 sm:p-6 text-center animate-fade-in overflow-y-auto overscroll-contain">
-            
-            {/* Centered glow spot */}
-            <div className="absolute w-[360px] h-[360px] rounded-full bg-red-650/10 blur-[90px] pointer-events-none" />
-
-            <div className="relative w-full max-w-sm my-auto bg-[#0a0709]/95 border border-red-500/20 px-5 sm:px-8 py-6 sm:py-8 rounded-2xl shadow-2xl flex flex-col items-center">
-              
-              {/* Hurt spark skull design placeholder */}
-              <div className="w-11 h-11 rounded-full bg-red-950/45 border border-red-500/30 text-red-400 flex items-center justify-center mb-4 shadow-[0_0_12px_rgba(239,68,68,0.2)]">
-                <Layers className="w-5 h-5" />
-              </div>
-
-              <h2 className="font-display font-semibold text-lg tracking-wider text-rose-100 mb-1">
-                CONEXIÓN PURGADA
-              </h2>
-              <p className="font-mono text-[10px] text-red-400 uppercase tracking-widest font-semibold mb-4">
-                {gameMode === 'vital_flow' ? "ESTELA VITAL COLAPSADA" : "Núcleo solar desestabilizado"}
-              </p>
-
-              {gameMode === 'vital_flow' && vitalFlowSummary && (
-                <div className="mb-4 bg-red-950/40 border border-red-500/20 px-3 py-1 rounded-lg">
-                  <span className="font-mono text-[9px] text-red-400 uppercase tracking-widest font-bold">
-                    Causa: <span className="text-white ml-1 font-black">{vitalFlowSummary.cause === 'WALL COLLISION' ? 'COLISIÓN CON LÍMITES' : 'AUTO-COLISIÓN DE ESTELA'}</span>
-                  </span>
-                </div>
-              )}
-
-              {/* ORBI-RV-01: opt-in free resurrection; premium IAP intentionally offline. */}
-              {gameMode === 'nexus_assault' && stateRef.current.assaultRun && (
-                <div className="w-full mb-4 rounded-xl border border-cyan-400/30 bg-cyan-950/20 p-3 flex flex-col gap-2">
-                  <span className="font-mono text-[10px] text-cyan-300 font-black tracking-widest uppercase">
-                    ENLACE DE EMERGENCIA · NEXUS ASSAULT
-                  </span>
-                  <p className="font-mono text-[10px] leading-relaxed text-slate-300">
-                    Reconecta tu Guardián en esta misma sala con sus núcleos, mejoras y progreso intactos.
-                  </p>
-                  {getAssaultReviveOffer(stateRef.current.assaultRun.reviveCount ?? 0).kind === 'free' &&
-                    stateRef.current.assaultRun.hp <= 0 ? (
-                    <button
-                      type="button"
-                      onClick={handleFreeAssaultRevive}
-                      className="w-full rounded-lg px-3 py-3 bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white font-black font-mono tracking-wide text-xs cursor-pointer active:scale-95"
-                    >
-                      REVIVIR GRATIS · {Math.round(ASSAULT_RECONNECT_POLICY.healthFraction * 100)}% HP
-                    </button>
-                  ) : (
-                    <div className="rounded-lg border border-white/10 bg-black/35 p-2 text-center">
-                      <span className="text-slate-300 font-mono text-[10px] block">RECONEXIÓN GRATIS YA UTILIZADA</span>
-                      <button type="button" disabled aria-disabled="true"
-                        className="mt-2 w-full rounded-md border border-amber-500/25 bg-amber-950/20 p-2 text-amber-300/70 font-mono text-[10px] cursor-not-allowed">
-                        {ORBI_PRISMAS.symbol} {formatOrbiPrismas(ORBI_ASSAULT_RECONNECTION_OFFER.costPrismas)} · PRÓXIMAMENTE
-                      </button>
-                    </div>
-                  )}
-                  <span className="font-mono text-[8px] text-slate-400">
-                    {ORBI_PRISMAS.name} ({ORBI_PRISMAS.code}) · moneda futura de ORBI Ecosystem · compras deshabilitadas.
-                  </span>
-                </div>
-              )}
-
-              {/* Performance metrics inside box */}
-              <div className="w-full bg-slate-950/70 border border-white/5 p-4 rounded-xl mb-6 font-mono text-xs flex flex-col gap-2">
-                {gameMode === 'nexus_assault' ? (
-                  <>
-                    <div className="flex justify-between border-b border-white/5 pb-1.5 mb-1">
-                      <span className="text-amber-400 font-bold uppercase tracking-wider">MODO NEXUS ASSAULT</span>
-                      <span className="text-white font-black">SALA {assaultRunRoom}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">ESTADO RUN:</span>
-                      <span className="text-rose-400 font-bold text-right uppercase">CORE DESTRUIDO</span>
-                    </div>
-                    
-                    {/* Cosecha de núcleos */}
-                    <div className="flex flex-col gap-1 text-left mt-2">
-                      <span className="text-[9px] text-cyan-400 font-bold uppercase tracking-widest">NÚCLEOS ACTIVADOS ({stateRef.current.assaultRun?.modules.length || 0})</span>
-                      {(!stateRef.current.assaultRun || stateRef.current.assaultRun.modules.length === 0) ? (
-                        <span className="text-[9.5px] text-slate-500 italic">Ninguno acoplado</span>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-1 mt-1 max-h-[110px] overflow-y-auto pr-1">
-                          {stateRef.current.assaultRun.modules.map((mod: any) => {
-                            const colorMap: Record<string, string> = {
-                              foton: 'text-amber-400',
-                              hydro: 'text-cyan-400',
-                              aero: 'text-emerald-300',
-                              termo: 'text-orange-500',
-                              terra: 'text-orange-500'
-                            };
-                            return (
-                              <div key={mod.id} className="p-1.5 rounded bg-slate-900/60 border border-white/5 text-[9px] flex flex-col">
-                                <div className="flex justify-between items-center">
-                                  <span className={`font-bold truncate ${colorMap[mod.element] || 'text-white'}`}>
-                                    {mod.name}
-                                  </span>
-                                  <span className="font-black text-white ml-1 bg-slate-800/80 px-0.5 rounded text-[8px]">
-                                    L{mod.level}
-                                  </span>
-                                </div>
-                                {mod.mutation && (
-                                  <span className="text-[7.5px] text-yellow-400 truncate mt-0.5">
-                                    ✦ {mod.mutation.toUpperCase()}
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Sinergias del asalto */}
-                    <div className="flex flex-col gap-1 text-left mt-2 border-t border-white/5 pt-1.5">
-                      <span className="text-[9px] text-slate-400 font-bold uppercase tracking-widest font-mono">SINERGIAS DESATADAS</span>
-                      {(!stateRef.current.assaultRun || !stateRef.current.assaultRun.synergiesActive || stateRef.current.assaultRun.synergiesActive.length === 0) ? (
-                        <span className="text-[8.5px] font-mono text-slate-500 italic">Ninguna sinergia activa</span>
-                      ) : (
-                        <div className="flex flex-wrap gap-1 mt-1 font-mono">
-                          {stateRef.current.assaultRun.synergiesActive.map((synId: string) => {
-                            const namesMap: Record<string, string> = {
-                              prisma_solar: "PRISMA SOLAR",
-                              tormenta_radiante: "TORMENTA RADIANTE",
-                              monzon_nexus: "MONZÓN NEXUS",
-                              guardian_current: "GUARDIAN CURRENT"
-                            };
-                            return (
-                              <span 
-                                key={synId} 
-                                className="text-[8px] font-bold text-emerald-400 bg-emerald-950/45 border border-emerald-500/25 px-1 py-0.5 rounded uppercase"
-                              >
-                                {namesMap[synId] || synId.toUpperCase()}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Estadísticas de combate y supervivencia */}
-                    <div className="flex flex-col gap-1.5 text-left mt-3 border-t border-white/5 pt-2 font-mono text-[9.5px]">
-                      <span className="text-[9px] text-rose-400 font-bold uppercase tracking-widest">REGISTRO DE EFICIENCIA</span>
-                      
-                      <div className="flex justify-between text-slate-400">
-                        <span>Daño Recibido:</span>
-                        <span className="text-red-400 font-semibold">{stateRef.current.assaultRun?.totalDamageTaken || 0} HP</span>
-                      </div>
-
-                      <div className="flex justify-between text-slate-400">
-                        <span>Recuperación Core:</span>
-                        <span className="text-emerald-400 font-semibold">+{stateRef.current.assaultRun?.totalHealed || 0} HP</span>
-                      </div>
-
-                      <div className="flex justify-between text-slate-400">
-                        <span>Impactos de Cola:</span>
-                        <span className="text-pink-400 font-semibold">{stateRef.current.assaultRun?.totalTailHits || 0} ({stateRef.current.assaultRun?.totalTailDamage || 0} DMG)</span>
-                      </div>
-
-                      <div className="flex justify-between text-slate-400">
-                        <span>Salas Perfectas (S):</span>
-                        <span className="text-amber-400 font-semibold">{stateRef.current.assaultRun?.totalSGrades || 0}</span>
-                      </div>
-
-                      {stateRef.current.assaultRun?.gradeHistory && stateRef.current.assaultRun.gradeHistory.length > 0 && (
-                        <div className="flex flex-col gap-1 mt-1 border-t border-white/5 pt-1.5">
-                          <span className="text-[8px] text-slate-500 uppercase tracking-wider">Historial de Evaluación:</span>
-                          <div className="flex flex-wrap gap-1 mt-0.5">
-                            {stateRef.current.assaultRun.gradeHistory.map((gr: string, idx: number) => {
-                              const grColor = gr === 'S' ? 'text-amber-400 bg-amber-950/30 border-amber-500/20' : (gr === 'A' ? 'text-purple-400 bg-purple-950/30 border-purple-500/20' : (gr === 'B' ? 'text-sky-400 bg-sky-950/30 border-sky-500/20' : 'text-slate-400 bg-slate-900 border-white/5'));
-                              return (
-                                <span key={idx} className={`px-1 py-0.5 text-[8.5px] font-bold border rounded ${grColor}`}>
-                                  {gr}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : gameMode === 'vital_flow' && stateRef.current.vitalFlow ? (
-                  <>
-                    <div className="flex justify-between border-b border-white/5 pb-1.5 mb-1.5">
-                      <span className="text-emerald-400 font-black uppercase tracking-wider">MODO VITAL FLOW</span>
-                      <span className="text-emerald-300 font-bold">ESTELA MÁXIMA</span>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">PUNTOS:</span>
-                      <div className="flex flex-col items-end">
-                        <span className="text-yellow-400 font-bold">{stats.score}</span>
-                        {stats.score >= bestVitalFlowScore && (
-                          <span className="text-[7.5px] font-black text-emerald-400 bg-emerald-950/40 border border-emerald-500/20 px-1 py-0.5 rounded uppercase mt-0.5 animate-pulse">✦ NUEVO RÉCORD PUNTOS</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between mt-1.5">
-                      <span className="text-slate-500 text-left">TIEMPO ACTIVO:</span>
-                      <div className="flex flex-col items-end">
-                        <span className="text-emerald-400 font-bold font-mono">
-                          {stateRef.current.vitalFlow.elapsedTime.toFixed(1)}s
-                        </span>
-                        {stateRef.current.vitalFlow.elapsedTime >= bestVitalFlowTime && (
-                          <span className="text-[7.5px] font-black text-emerald-400 bg-emerald-950/40 border border-emerald-500/20 px-1 py-0.5 rounded uppercase mt-0.5 animate-pulse">✦ NUEVA MEJOR MARCA</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between mt-1.5">
-                      <span className="text-slate-500 text-left">FASE EVOLUCIÓN:</span>
-                      <span className="text-sky-400 font-bold uppercase">
-                        {evolutionOf(stateRef.current).shortLabel}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between mt-1.5">
-                      <span className="text-slate-500 text-left">ESENCIAS RECOLECTADAS:</span>
-                      <div className="flex flex-col items-end">
-                        <span className="text-amber-400 font-bold">
-                          {stateRef.current.vitalFlow.pickupsCollected}
-                        </span>
-                        {stateRef.current.vitalFlow.pickupsCollected >= bestVitalFlowPickups && (
-                          <span className="text-[7.5px] font-black text-emerald-400 bg-emerald-950/40 border border-emerald-500/20 px-1 py-0.5 rounded uppercase mt-0.5 animate-pulse">✦ NUEVO RÉCORD ESENCIAS</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between mt-1.5">
-                      <span className="text-slate-500 text-left">LONGITUD ESTIRADA:</span>
-                      <div className="flex flex-col items-end">
-                        <span className="text-cyan-400 font-bold">
-                          {Math.floor(stats.length)} CÉLULAS
-                        </span>
-                        {stats.length >= bestVitalFlowLength && (
-                          <span className="text-[7.5px] font-black text-emerald-400 bg-emerald-950/40 border border-emerald-500/20 px-1 py-0.5 rounded uppercase mt-0.5 animate-pulse">✦ NUEVA MÁXIMA LONGITUD</span>
-                        )}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">PUNTOS:</span>
-                      <span className="text-yellow-400 font-bold text-right">{stats.score}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">MÁX EVOLUCIÓN:</span>
-                      <span className="text-cyan-400 font-bold text-right uppercase">
-                        {EVOLUTION_STAGES[stateRef.current.statsExtra.maxEvolution]?.displayName || 'SPARK SOLAR'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">COMBO MÁXIMO:</span>
-                      <span className="text-amber-400 font-bold text-right">x{stateRef.current.statsExtra.maxCombo}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">ZONAS PURIFICADAS:</span>
-                      <span className="text-green-400 font-bold text-right">{stateRef.current.statsExtra.zonesPurified}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-left">OLEADAS SOBREVIVIDAS:</span>
-                      <span className="text-indigo-400 font-bold text-right">{stateRef.current.statsExtra.blackoutSurgesSurvived}</span>
-                    </div>
-                  </>
-                )}
-                {gameMode !== 'vital_flow' && (
-                  <div className="flex justify-between border-t border-white/5 pt-2 mt-1">
-                    <span className="text-slate-500 text-left">RECORD MÁXIMO:</span>
-                    <span className="text-white font-bold text-right">{stats.highScore} PTS</span>
-                  </div>
-                )}
-
-                {/* Objective Progress inside Game Over screen */}
-                {gameMode === 'demo' && (
-                  <div className="border-t border-white/5 pt-2 mt-1 text-left">
-                    <div className="flex justify-between items-center text-slate-400 text-[10px] uppercase font-bold tracking-wider mb-1">
-                      <span>PROGRESO DE SECTOR:</span>
-                      <span className="text-cyan-400">{objectives.filter(o => o.completed).length} / {objectives.length}</span>
-                    </div>
-                    <div className="w-full h-1 rounded bg-slate-950 border border-white/5 overflow-hidden">
-                      <div className="h-full bg-cyan-400 rounded-sm"
-                           style={{ width: `${(objectives.filter(o => o.completed).length / objectives.length) * 100}%` }} />
-                    </div>
-                    <div className="flex flex-col gap-1 mt-2 text-[9px] leading-tight text-slate-400">
-                      {objectives.map(o => (
-                        <div key={o.id} className="flex gap-1.5 items-center">
-                          <span className={o.completed ? "text-emerald-500" : "text-slate-600"}>
-                            {o.completed ? "✓" : "•"}
-                          </span>
-                          <span className={o.completed ? "line-through text-slate-500 font-medium" : "text-slate-300 font-medium"}>
-                            {o.label}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <button
-                onClick={() => handleStartPlaying(selectedGuardian)}
-                className="orbi-again w-full py-3 bg-gradient-to-r from-[#ef4444] to-[#ec4899] rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-95 active:scale-95 duration-150 font-bold cursor-pointer mb-3 shadow-[0_0_15px_rgba(239,68,68,0.35)]"
-              >
-                JUGAR OTRA VEZ
-              </button>
-              <button
-                onClick={handleBackToSelect}
-                className="w-full py-2.5 bg-transparent border border-white/10 rounded-xl text-xs font-mono tracking-widest uppercase hover:bg-white/5 cursor-pointer duration-150 text-slate-400"
-              >
-                SELECCIONAR GUARDIÁN
-              </button>
-            </div>
-          </div>
-        )
+      {/* ORBI-RV-01: la reanimación gratis es la única oferta; las compras siguen apagadas (ORBI_ECONOMY_PURCHASES_ENABLED = false). */}
+      {(gameState === 'VICTORY' || gameState === 'GAMEOVER') && (
+        <EndScreen {...endOf()} mode={gameMode} onAgain={() => { enterFullscreen(); handleStartPlaying(selectedGuardian); }} onSerpent={handleBackToSelect} onMenu={() => { setHomeView('cover'); handleReturnToMain(); }} />
       )}
     </div>
   );

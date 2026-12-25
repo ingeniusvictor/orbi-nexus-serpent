@@ -138,7 +138,7 @@ export function drawPixelMemory(ctx: Ctx, o: {
   // Progreso hacia el despertar.
   const x0 = left + width / 2 - (o.goal * 34) / 2, y0 = top + height - 62;
   for (let i = 0; i < o.goal; i++) { ctx.fillStyle = i < o.collected ? LCD.ink : LCD.soft; ctx.globalAlpha = i < o.collected ? 1 : 0.35; ctx.fillRect(x0 + i * 34 + 4, y0, 24, 24); }
-  ctx.globalAlpha = 1; ctx.fillStyle = LCD.ink; ctx.font = 'bold 20px "JetBrains Mono", monospace'; ctx.textAlign = 'center';
+  ctx.globalAlpha = 1; ctx.fillStyle = LCD.ink; ctx.font = 'italic 900 20px "Exo 2", sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('DESPIERTA LA RED', left + width / 2, y0 - 16);
   ctx.restore();
 }
@@ -181,20 +181,20 @@ export function drawFeastHud(ctx: Ctx, w: number, h: number, feast: Feast, forma
   ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 6;
   const f = FORMATIONS[formation];
   if (f.hint) {
-    ctx.font = '700 15px Inter, sans-serif'; ctx.fillStyle = '#e8f6ff'; ctx.fillText('POSTURA ' + f.name, cx, base - (small ? 0 : 16));
-    if (!small) { ctx.font = '500 13px Inter, sans-serif'; ctx.fillStyle = '#9fd8ea'; ctx.fillText(f.hint, cx, base + 2); }
+    ctx.font = '700 15px "Exo 2", sans-serif'; ctx.fillStyle = '#e8f6ff'; ctx.fillText('POSTURA ' + f.name, cx, base - (small ? 0 : 16));
+    if (!small) { ctx.font = '500 13px "Exo 2", sans-serif'; ctx.fillStyle = '#9fd8ea'; ctx.fillText(f.hint, cx, base + 2); }
   }
-  if (law) { ctx.font = '700 13px Inter, sans-serif'; ctx.fillStyle = law.color; ctx.fillText(law.name, cx, base - (small ? 20 : 40)); }
+  if (law) { ctx.font = '700 13px "Exo 2", sans-serif'; ctx.fillStyle = law.color; ctx.fillText(law.name, cx, base - (small ? 20 : 40)); }
   if (feast.streak >= 3) {
     const y = base - (small ? 44 : 68), k = 1 + pop * 0.28, m = feastMultiplier(feast.streak);
     const color = feast.streak >= 25 ? '#ff9df6' : feast.streak >= 15 ? '#ff9b5c' : feast.streak >= 8 ? '#ffd672' : '#c4fbff';
     ctx.save(); ctx.translate(cx, y); ctx.scale(k, k);
-    ctx.font = `800 ${small ? 24 : 34}px "Space Grotesk", Inter, sans-serif`; ctx.fillStyle = color;
+    ctx.font = `italic 900 ${small ? 24 : 34}px "Exo 2", sans-serif`; ctx.fillStyle = color;
     ctx.fillText(`${feastTitle(feast.streak)} ${feast.streak}`, 0, 0); ctx.restore();
     const W = 150, left = Math.max(0, Math.min(1, feast.timer / streakWindow(feast.streak)));
     ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(6,12,24,0.8)'; ctx.fillRect(cx - W / 2, y + 8, W, 5);
     ctx.fillStyle = color; ctx.fillRect(cx - W / 2, y + 8, W * left, 5);
-    if (m > 1) { ctx.font = '700 14px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(`×${m}`, cx + W / 2 + 8, y + 14); }
+    if (m > 1) { ctx.font = '700 14px "Exo 2", sans-serif'; ctx.textAlign = 'left'; ctx.fillText(`×${m}`, cx + W / 2 + 8, y + 14); }
   }
   ctx.restore();
 }

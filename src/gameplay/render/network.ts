@@ -94,7 +94,7 @@ export function drawNodeCompass(ctx: Ctx, net: VitalNet, v: View, zoom: number, 
     ctx.save(); ctx.translate(x, y); ctx.globalAlpha = hot ? 0.75 + Math.sin(time * 9) * 0.25 : 0.95;
     const core = partsFor(energyMaterial(n.id)).core; ctx.drawImage(core, -19, -19, 38, 38);
     ctx.rotate(a); ctx.fillStyle = hot ? '#ff5470' : tone(n); ctx.beginPath(); ctx.moveTo(35, 0); ctx.lineTo(21, -9); ctx.lineTo(21, 9); ctx.fill();
-    ctx.rotate(-a); ctx.font = '600 13px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.shadowColor = '#000'; ctx.shadowBlur = 5; ctx.fillStyle = hot ? '#ffb3c0' : '#e8f6ff';
+    ctx.rotate(-a); ctx.font = '600 13px "Exo 2", sans-serif'; ctx.textAlign = 'center'; ctx.shadowColor = '#000'; ctx.shadowBlur = 5; ctx.fillStyle = hot ? '#ffb3c0' : '#e8f6ff';
     ctx.fillText(hot ? 'ATAQUE' : `${Math.round((d - NODE_REACH) / 40)} m`, 0, 36); ctx.restore();
   }
 }
@@ -112,12 +112,12 @@ export function drawNetworkHud(ctx: Ctx, net: VitalNet, w: number, h: number, ti
   ctx.globalAlpha = 1;
   if (net.giftTimer > 0 && net.lastGift) {
     const g = GIFTS[net.lastGift]; ctx.globalAlpha = Math.min(1, net.giftTimer);
-    ctx.font = `800 ${small ? 17 : 24}px "Space Grotesk", Inter, sans-serif`; ctx.fillStyle = css(energyMaterial(net.lastGift).rim);
+    ctx.font = `italic 900 ${small ? 17 : 24}px "Exo 2", sans-serif`; ctx.fillStyle = css(energyMaterial(net.lastGift).rim);
     ctx.fillText(net.awakened ? 'LA RED DESPIERTA' : `NODO ${g.name} · ${n} DE 9`, w / 2, y - (small ? 42 : 58));
-    ctx.font = `500 ${small ? 13 : 16}px Inter, sans-serif`; ctx.fillStyle = '#eaf6ff';
+    ctx.font = `500 ${small ? 13 : 16}px "Exo 2", sans-serif`; ctx.fillStyle = '#eaf6ff';
     ctx.fillText(net.awakened ? 'Las nueve energías son GAIA. Los nueve regalos quedan contigo.' : g.gift, w / 2, y - (small ? 24 : 34));
   } else if (net.riding > 0.4) {
-    ctx.globalAlpha = net.riding; ctx.font = '700 15px Inter, sans-serif'; ctx.fillStyle = '#c4fbff'; ctx.fillText('CORRIENTE VITAL · +35 % velocidad', w / 2, y - (small ? 24 : 34));
+    ctx.globalAlpha = net.riding; ctx.font = '700 15px "Exo 2", sans-serif'; ctx.fillStyle = '#c4fbff'; ctx.fillText('CORRIENTE VITAL · +35 % velocidad', w / 2, y - (small ? 24 : 34));
   }
   ctx.restore();
 }

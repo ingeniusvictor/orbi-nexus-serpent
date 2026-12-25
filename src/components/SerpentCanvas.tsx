@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { GuardianId } from '../types';
-import { serpentAnatomy, TrailChain } from '../gameplay/render/serpent/anatomy';
+import { serpentAnatomy } from '../gameplay/render/serpent/anatomy';
 import { drawSerpent, partsFor } from '../gameplay/render/serpent/drawSerpent';
-import { blackoutMaterial, energyMaterial, ENERGY_ORDER, GAIA_MATERIAL } from '../gameplay/render/serpent/materials';
-import { drawNebula } from '../gameplay/render/backdrop';
+import { energyMaterial, GAIA_MATERIAL } from '../gameplay/render/serpent/materials';
 
 /** RV-14 — vistas vivas con el mismo motor de la partida: lo que se elige es lo que se juega. */
 type Painter = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
@@ -55,38 +54,6 @@ export function GuardianSerpentCanvas({ guardianId, className }: { guardianId: G
     };
   }, guardianId);
   return <canvas ref={ref} className={className} role="img" aria-label={'Serpiente energética ' + guardianId} />;
-}
-
-/** Portada: GAIA y las serpientes de energía nadan en la Red Vital mientras los Blackout acechan. */
-export function MenuSerpents() {
-  const ref = useLiveCanvas(() => {
-    const make = (n: number, gap: number) => new TrailChain(n, gap);
-    const actors = [
-      { material: GAIA_MATERIAL, chain: make(34, 15), a: serpentAnatomy(9), gaia: true, p: (t: number, w: number, h: number) => [w * (0.12 + 0.10 * Math.sin(t * 0.42)), h * (0.19 + 0.13 * Math.sin(t * 0.61))], z: 1.15 },
-      { material: energyMaterial('foton'), chain: make(26, 14), a: serpentAnatomy(7), gaia: false, p: (t: number, w: number, h: number) => [w * (0.86 + 0.12 * Math.sin(t * 0.33 + 2)), h * (0.90 + 0.07 * Math.sin(t * 0.7 + 1))], z: 1 },
-      { material: energyMaterial('hydro'), chain: make(24, 14), a: serpentAnatomy(6), gaia: false, p: (t: number, w: number, h: number) => [w * (0.15 + 0.13 * Math.sin(t * 0.36 + 4)), h * (0.90 + 0.07 * Math.sin(t * 0.8))], z: 0.95 },
-      { material: blackoutMaterial('#a855f7'), chain: make(24, 15), a: serpentAnatomy(8), gaia: false, dark: true, p: (t: number, w: number, h: number) => [w * (0.88 + 0.10 * Math.sin(t * 0.40 + 1)), h * (0.19 + 0.13 * Math.sin(t * 0.55 + 3))], z: 1.1 }
-    ];
-    return (ctx, w, h, t) => {
-      ctx.save(); ctx.translate(-t * 26, 0);
-      drawNebula(ctx, 'demo', { centerX: w / 2 + t * 26, centerY: h / 2, width: w, height: h });
-      ctx.restore();
-      const k = Math.max(0.45, Math.min(1.15, w / 1500, h / 800));
-      ctx.globalAlpha = w < 1100 || h < 700 ? 0.45 : 1;
-      for (const s of actors) {
-        const [x, y] = s.p(t + 40, w, h);
-        s.chain.update(x, y, t);
-        drawSerpent(ctx, {
-          points: s.chain.points, angle: s.chain.heading, material: s.material,
-          head: s.gaia ? 'gaia' : s.dark ? 'boss' : 'guardian', halfWidth: s.a.halfWidth * s.z * k, headLength: s.a.headLength * s.z * k,
-          fins: s.a.fins, strands: s.dark ? 0 : s.a.strands, glow: 1, tail: s.a.tail, time: t,
-          cores: s.dark ? [] : Array.from({ length: s.a.cores }, (_, i) => ({ t: 0.14 + (0.68 * (i + 0.5)) / s.a.cores, material: s.gaia ? energyMaterial(ENERGY_ORDER[i]) : s.material, scale: 0.72 }))
-        });
-      }
-      ctx.globalAlpha = 1;
-    };
-  }, 'menu');
-  return <canvas ref={ref} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true" />;
 }
 
 /** Núcleo elemental para cartas y listas. */

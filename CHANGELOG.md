@@ -6,6 +6,16 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-19 — Portada, pantalla completa y app Android (2026-12-25)
+
+- **Añadido:** portada viva con arte 3D propio, selector de modos a pantalla completa, entrada por modo, elección de serpiente, cartas y finales nuevos.
+- **Añadido:** app Android (`com.orbiecosystem.nexusserpent`), con botón Atrás, ícono adaptable y solo permiso de vibración.
+- **Añadido:** ayudas de una frase que aparecen cuando hacen falta y se retiran al aprenderlas.
+- **Modificado:** un solo HUD limpio; avisos y cartas en lenguaje claro, con los mismos números.
+- **Eliminado:** textos de demo, ventanas técnicas y el botón apagado de compra futura.
+- **Corregido:** saltar la entrada no terminaba de iniciar la sala; avisos encimados sobre la serpiente.
+- **Pruebas:** `npm run qa:rv19`. Detalle en `docs/RV19_PORTADA_Y_ANDROID.md`. **Pendiente:** teléfono real, sonido de oído y dificultad con jugadores.
+
 ### RV-18 — Teléfono, base instalable y dos universos (2026-12-25)
 
 - **Añadido:** juego en vertical, palanca flotante, botón «Jugar» de un toque, menú de pausa con sonido, música y vibración, y pantalla completa.

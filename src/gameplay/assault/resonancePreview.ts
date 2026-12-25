@@ -194,10 +194,10 @@ export function drawAssaultResonancePreview(
   ctx.textBaseline = 'middle';
   ctx.shadowColor = '#020617';
   ctx.shadowBlur = lowEffectsMode ? 0 : 8;
-  ctx.font = 'bold 19px monospace';
+  ctx.font = 'italic 900 19px "Exo 2", sans-serif';
   ctx.fillStyle = '#d8fcff';
   ctx.fillText('CERCO DE RESONANCIA', labelX, labelY);
-  ctx.font = '12px monospace';
+  ctx.font = '600 12px "Exo 2", sans-serif';
   ctx.fillStyle = energyColor;
   ctx.fillText('CERCO ACTIVO · ' + active.targetsInside + ' OBJETIVOS',
     labelX, labelY + 18);

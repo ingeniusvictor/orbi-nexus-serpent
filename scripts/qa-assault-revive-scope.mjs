@@ -13,7 +13,7 @@ const between = (start, end) => {
 
 const reviveHandler = between('const handleFreeAssaultRevive = () => {', '// Play and Start game triggers');
 const injury = between('const hurtAssaultPlayer = (', 'type NexusAssaultBossType');
-const ui = between('{/* ORBI-RV-01: opt-in free resurrection', '{/* Performance metrics inside box */}');
+const ui = between('const endOf = ()', 'const playLast = ()');
 const roomStart = between("if (gameMode === 'nexus_assault') {", "setAssaultRunHp(100);");
 const checks = [
   ['Revival is strictly restricted to nexus_assault death',
@@ -33,11 +33,11 @@ const checks = [
     source.includes('core.assaultRun.enemiesKilled % 5 === 0') &&
     source.includes('growAssaultOrbiBodyProgress(1)')],
   ['No paid revive button can activate in this version',
-    ui.includes('disabled aria-disabled="true"') && economy.includes('ORBI_ECONOMY_PURCHASES_ENABLED = false')],
+    !/PRISMAS|comprar|PRÓXIMAMENTE/i.test(ui) && economy.includes('ORBI_ECONOMY_PURCHASES_ENABLED = false')],
   ['The spend price is future-only with one shared currency',
     economy.includes("code: 'OPR'") && rules.includes('ORBI_ASSAULT_RECONNECTION_OFFER.costPrismas')],
   ['The Assault defeat UI has free revival action',
-    ui.includes('onClick={handleFreeAssaultRevive}') && ui.includes("gameMode === 'nexus_assault'")],
+    ui.includes('go: handleFreeAssaultRevive') && ui.includes("gameMode === 'nexus_assault'")],
   ['Assault HP is separate from legacy Vital Energy collapse',
     source.split("p.energy <= 0 && core.gameMode !== 'nexus_assault'").length - 1 === 2],
   ['No browser wallet grants or self-issued payment receipts',

@@ -65,6 +65,8 @@ jobs:
         run: bun run qa:rv17
       - name: Validate RV-18 phone controls and new universes
         run: bun run qa:rv18
+      - name: Validate RV-19 shell, coaching and Android package
+        run: bun run qa:rv19
       - name: Build web application
         run: bun run build
       - name: Upload build artifact

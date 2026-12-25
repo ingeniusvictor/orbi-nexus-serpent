@@ -18,8 +18,8 @@ export function drawDirector(ctx: Ctx, d: Director, time: number, low: boolean):
       ctx.strokeStyle = css(m.rim); ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 0, 48, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke();
       ctx.drawImage(partsFor(m).core, -34, -34, 68, 68);
       ctx.textAlign = 'center'; ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
-      ctx.font = '800 21px "Space Grotesk", Inter, sans-serif'; ctx.fillStyle = css(m.rim); ctx.fillText(r.name + (lvl ? ' ' + 'I'.repeat(lvl + 1) : ''), 0, 78);
-      ctx.font = '500 16px Inter, sans-serif'; ctx.fillStyle = '#eef8ff'; ctx.fillText(r.text, 0, 99);
+      ctx.font = 'italic 900 21px "Exo 2", sans-serif'; ctx.fillStyle = css(m.rim); ctx.fillText(r.name + (lvl ? ' ' + 'I'.repeat(lvl + 1) : ''), 0, 78);
+      ctx.font = '500 16px "Exo 2", sans-serif'; ctx.fillStyle = '#eef8ff'; ctx.fillText(r.text, 0, 99);
       ctx.restore();
     }
   }
@@ -46,7 +46,7 @@ export function drawGoldenCompass(ctx: Ctx, d: Director, cx: number, cy: number,
   ctx.save(); ctx.translate(w / 2 + dx * k, h / 2 + dy * k);
   ctx.fillStyle = '#ffd766'; ctx.shadowColor = '#ffb32e'; ctx.shadowBlur = 14 + Math.sin(time * 6) * 6;
   ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(26, 0); ctx.lineTo(4, -13); ctx.lineTo(9, 0); ctx.lineTo(4, 13); ctx.fill(); ctx.restore();
-  ctx.shadowColor = '#000'; ctx.shadowBlur = 5; ctx.font = '700 14px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9ad'; ctx.fillText(`ORO ${Math.ceil(g.life)} s`, 0, 32);
+  ctx.shadowColor = '#000'; ctx.shadowBlur = 5; ctx.font = '700 14px "Exo 2", sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9ad'; ctx.fillText(`ORO ${Math.ceil(g.life)} s`, 0, 32);
   ctx.restore();
 }
 /** Tus reliquias, con su nivel. La coraza muestra si está lista. */

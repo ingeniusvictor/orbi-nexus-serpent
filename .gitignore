@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Android: la llave y lo generado nunca se suben
+android/keys/
+android/build/
+*.keystore
+*.jks

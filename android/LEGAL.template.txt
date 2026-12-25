@@ -1,0 +1,9 @@
+ORBI Nexus Serpent
+Videojuego original del ecosistema ORBI.
+
+Creado por Victor Marcel León Pacheco.
+© 2026 ORBI Ecosystem SpA · Chile. Todos los derechos reservados.
+
+Versión {{VERSION_NAME}}.
+Componentes de terceros: React y Lucide (licencias MIT e ISC) y las fuentes Exo 2
+e Inter (SIL Open Font License 1.1).

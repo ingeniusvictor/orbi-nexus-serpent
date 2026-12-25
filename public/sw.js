@@ -1,6 +1,6 @@
-/* RV-18 — Juego sin conexión. La página se pide primero a la red (así llega cada versión nueva);
+/* RV-19 — Juego sin conexión. La página se pide primero a la red (así llega cada versión nueva);
    los archivos con huella en el nombre nunca cambian y salen de la copia guardada. */
-const CACHE = 'orbi-nexus-v1';
+const CACHE = 'orbi-nexus-v2';
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -8,7 +8,7 @@ self.addEventListener('install', event => {
     const html = await page.clone().text();
     await cache.put('./', page);
     const files = [...html.matchAll(/(?:src|href)="(\.?\/?(?:assets|icons)\/[^"]+|\.?\/?manifest\.webmanifest)"/g)].map(m => m[1]);
-    const extra = [];
+    const extra = ['portada-v-fondo', 'portada-v-serpiente', 'portada-h-fondo', 'portada-h-serpiente', 'vortice', 'assault', 'red-vital', 'supervivencia', 'vital-flow'].map(n => new URL(`assets/shell/${n}.webp`, self.registration.scope).href);
     for (const css of files.filter(f => f.endsWith('.css'))) {
       const base = new URL(css, self.registration.scope), text = await (await fetch(base)).text();
       for (const m of text.matchAll(/url\(["']?([^"')]+)["']?\)/g)) if (!m[1].startsWith('data:')) extra.push(new URL(m[1], base).href);

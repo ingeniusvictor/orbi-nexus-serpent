@@ -1,69 +1,12 @@
 /* RV-18 — Teléfono. Se activa con data-phone en la raíz; el escritorio no cambia. */
 @font-face{font-family:"Inter";src:url("./assets/fonts/inter-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"Space Grotesk";src:url("./assets/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");font-weight:300 700;font-display:swap}
-@font-face{font-family:"JetBrains Mono";src:url("./assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");font-weight:100 800;font-display:swap}
 html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 #nexus-serpent-root{height:100dvh}
 
 /* Nada por debajo de 12,5 px fuera del HUD horizontal, que se lee de reojo. */
 [data-phone] :is([class*="text-[7"],[class*="text-[8"],[class*="text-[9"],[class*="text-[10"],[class*="text-[11"]):not(.orbi-hud *){font-size:12.5px!important;letter-spacing:.03em;line-height:1.4}
 
-/* Menú: jugar está a la vista sin desplazarse. */
-[data-phone] .orbi-premium-start{padding:calc(env(safe-area-inset-top,0px) + 14px) 14px calc(env(safe-area-inset-bottom,0px) + 20px)}
-[data-phone] .orbi-menu-extra{display:none}
-[data-phone] .orbi-premium-title{font-size:clamp(30px,9.4vw,42px);line-height:1;letter-spacing:.04em;margin-bottom:6px}
-[data-phone="landscape"] .orbi-premium-title{font-size:32px}
-[data-phone] .orbi-menu-tagline{margin-bottom:14px;letter-spacing:.04em}
-[data-phone] .orbi-premium-mode{min-height:0;padding:14px}
-[data-phone] .orbi-mode-art{height:112px;margin:-14px -14px 10px}
-[data-phone] .orbi-mode-ideal{display:none}
-[data-phone] .orbi-premium-mode p{font-size:14.5px!important;margin-bottom:12px}
-[data-phone] .orbi-premium-mode h3{font-size:19px}
-[data-phone] .orbi-premium-mode button{min-height:48px;font-size:14px}
-[data-phone] .orbi-menu-tools button{min-height:44px;padding-inline:14px;font-size:13px!important}
-
-/* Elegir serpiente: retrato, lista y confirmar siempre visible. */
-[data-phone] .orbi-guardian-choose{justify-content:flex-start;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 0;gap:8px}
-[data-phone] .orbi-choose-note,[data-phone] .orbi-choose-mods,[data-phone] .orbi-guardian-stage-top,[data-phone] .orbi-choose-tag{display:none}
-[data-phone] .orbi-guardian-choose-compact .orbi-guardian-stage{min-height:170px;max-height:170px}
-[data-phone] .orbi-guardian-choose-compact .orbi-guardian-choice{min-height:48px;max-height:none}
-[data-phone] .orbi-guardian-choose-compact .orbi-guardian-choice strong{font-size:13.5px}
-[data-phone] .orbi-choose-foot{position:sticky;bottom:0;z-index:20;margin-top:auto;background:linear-gradient(#02061700,#020617 28%);border:0;padding:18px 0 calc(env(safe-area-inset-bottom,0px) + 12px)}
-[data-phone] .orbi-choose-foot button{min-height:50px;font-size:14px;letter-spacing:.03em}
-[data-phone] .orbi-choose-foot button:first-child{flex:0 0 auto;padding-inline:18px}
-[data-phone] .orbi-choose-foot button:last-child{flex:1}
-[data-phone="portrait"] .orbi-guardian-choose > *{order:2}
-[data-phone="portrait"] .orbi-guardian-choice-grid{order:1}
-[data-phone="portrait"] .orbi-guardian-choose > .orbi-choose-head{order:0}
-[data-phone="portrait"] .orbi-choose-foot{order:3}
-[data-phone="landscape"] .orbi-guardian-showcase{grid-template-columns:1fr 1fr}
-[data-phone="landscape"] .orbi-guardian-choice-grid{grid-template-columns:repeat(9,minmax(0,1fr))}
-[data-phone="landscape"] .orbi-guardian-choice-grid .orbi-guardian-choice{flex-direction:column;gap:0}
-[data-phone="landscape"] .orbi-guardian-choice-grid strong{font-size:11.5px!important}
-[data-phone="landscape"] .orbi-guardian-dossier{max-height:170px;overflow:hidden;justify-content:flex-start}
-
-/* Cartas: en vertical se leen como lista; en horizontal caben las tres. */
-[data-phone] .orbi-cards-panel{padding:calc(env(safe-area-inset-top,0px) + 8px) 12px calc(env(safe-area-inset-bottom,0px) + 8px)}
-[data-phone] .orbi-cards-inner{padding-block:4px;gap:8px}
-[data-phone] .orbi-cards-spark,[data-phone] .orbi-cards-rule{display:none}
-[data-phone] .orbi-cards-panel h2{font-size:23px;letter-spacing:.02em}
-[data-phone] .orbi-card{padding:14px;gap:6px}
-[data-phone] .orbi-card h3{font-size:17px!important;letter-spacing:0}
-[data-phone] .orbi-card p{font-size:14.5px!important;color:#dbe5f0;margin-top:2px}
-[data-phone="portrait"] .orbi-card{display:grid;grid-template-columns:76px 1fr;column-gap:12px;align-items:center;min-height:118px}
-[data-phone="portrait"] .orbi-card-top{grid-column:2;grid-row:1}
-[data-phone="portrait"] .orbi-card-art{grid-column:1;grid-row:1/span 3;margin:0}
-[data-phone="portrait"] .orbi-card-text{grid-column:2;grid-row:2;margin:0}
-[data-phone="portrait"] .orbi-card:not(:has(.orbi-card-art)){grid-template-columns:1fr}
-[data-phone="portrait"] .orbi-card:not(:has(.orbi-card-art)) > *{grid-column:1}
-[data-phone] .orbi-card-foot,[data-phone] .orbi-card-line{display:none}
-[data-phone] .orbi-card-art :is(canvas,.orbi-portal){width:72px!important;height:72px!important}
-[data-phone="landscape"] .orbi-cards-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:4px}
-
-/* Finales: el botón de volver a jugar no se esconde. */
-[data-phone] .orbi-end{justify-content:flex-start}
-[data-phone] .orbi-end button{min-height:50px;font-size:14.5px;letter-spacing:.02em}
-[data-phone] .orbi-choose-foot button:first-child{width:auto!important}
-[data-phone="landscape"] .orbi-hud button{min-width:42px;min-height:42px;display:inline-grid;place-items:center}
-[data-phone] .orbi-again{position:sticky;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);z-index:5;box-shadow:0 -14px 26px 8px rgba(3,5,14,.85)}
-[data-phone] .orbi-tally>div{padding:8px 2px;letter-spacing:0}
+/* Títulos con la cursiva de la casa, también en cartas, códice y resultados. */
+.font-display.font-black,.font-display.font-bold{font-style:italic;font-weight:900;letter-spacing:-.01em}
+[role="dialog"][aria-label="Códice"]{padding-top:calc(env(safe-area-inset-top,0px) + 16px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 16px)}
+[role="dialog"][aria-label="Códice"] .text-sm{font-size:15px}

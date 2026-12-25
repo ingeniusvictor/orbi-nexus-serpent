@@ -16,7 +16,9 @@ export const MEMORIES: readonly Memory[] = [
 export const UNIVERSE_MEMORIES: Record<UniverseId, Memory> = {
   memoria: { title: 'Universo Memoria', text: 'Aquí la luz todavía es cuadrada. Es el universo más antiguo y el único que nunca se apagó del todo.' },
   singularidad: { title: 'Universo Singularidad', text: 'Demasiadas derrotas en el mismo punto. El espacio se cansó y cayó sobre sí mismo.' },
-  eco: { title: 'Universo Eco', text: 'Aquí el tiempo llega tarde. La serpiente que fuiste hace un instante aún no sabe que sigues viva.' }
+  eco: { title: 'Universo Eco', text: 'Aquí el tiempo llega tarde. La serpiente que fuiste hace un instante aún no sabe que sigues viva.' },
+  penumbra: { title: 'Universo Penumbra', text: 'Se apagó tan despacio que nadie lo notó. Quienes quedan se guían por el calor de los que cayeron antes.' },
+  espejo: { title: 'Universo Espejo', text: 'Toda partida perdida aquí se repitió al otro lado. Nadie sabe cuál de las dos serpientes fue la primera.' }
 };
 export type Codex = { version: 1; memories: number[]; universes: UniverseId[]; devoured: number; bestStreak: number; bestRoom: number; gaia: number };
 export const emptyCodex = (): Codex => ({ version: 1, memories: [], universes: [], devoured: 0, bestStreak: 0, bestRoom: 0, gaia: 0 });

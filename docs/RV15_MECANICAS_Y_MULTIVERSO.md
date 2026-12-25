@@ -25,7 +25,7 @@ Lo que **no** se copia: pagar para ganar, anuncios forzados y energía que limit
 - **Embestida de jefe**: desde fase 2 o sala 10. Aviso → rumbo fijo → carga → aturdido (+50 % de daño).
 - **Supervivencia**: se devora a una anti-serpiente si tu etapa supera su nivel en 2 (Alfa: en 4).
 
-## 3. Historia y multiverso (PROPUESTA: requiere aprobación de canon)
+## 3. Historia y multiverso (CANON: aprobado por Victor el 2026-12-25)
 
 > Cada partida de viborita encendió un universo. Cada derrota dejó uno a oscuras.
 

@@ -56,12 +56,16 @@ import { DAILY_KEY, DAILY_ROOMS, dailyFor, dayKey, parseDailyLog, recordDaily, w
 import { chooseAttack, createNet, GAIA_GUARD, hasGift, litCount, resolveAttack, tickNet, VEIN_SPEED, nextAttackIn, NODE_REACH, type VitalNet, type VitalNode } from '../gameplay/redVital';
 import { drawNetwork, drawNetworkHud, drawNodeCompass } from '../gameplay/render/network';
 import { DailyResultPanel, DailyStrip } from './DailyChallenge';
+import { PhoneHud } from './PhoneHud';
+import { PauseMenu } from './PauseMenu';
+import { canFullscreen, dragStick, haptics, keepAwake, phoneMode, phoneZoom, swipeDirection, toggleFullscreen } from '../platform/phone';
+import { drawDarkness, drawLanterns, drawReflections, drawStick } from '../gameplay/render/universe';
 import { CODEX_KEY, emptyCodex, parseCodex, unlockMemory, type Codex } from '../gameplay/codex';
 import { breakFeast, createFeast, FEAST_WINDOW, feastMultiplier, feed, isPrey, shootable, tickFeast } from '../gameplay/feast';
 import { classifyFormation, createFormationState, FORMATIONS, tickFormation } from '../gameplay/assault/formations';
 import { hatch, updateHatchlings, type Hatchling } from '../gameplay/assault/hatchlings';
 import { createRush, RUSH, tickRush } from '../gameplay/assault/bossRush';
-import { isPortalRoom, placeHole, pull, snapHeading, universeActive, UNIVERSES, type Hole, type UniverseId } from '../gameplay/multiverse';
+import { addLantern, choosePortals, inLight, isPortalRoom, LANTERN_POWER, linkPairs, placeHole, pull, reflectFoes, snapHeading, universeActive, UNIVERSES, type Hole, type Lantern, type Pair, type UniverseId } from '../gameplay/multiverse';
 import { createRemains, drawFeastHud, drawHole, drawMemoryFilter, drawPixelFoes, drawPixelMemory, drawPreyMark, drawRemains, drawRushWarning, drawStun, updateRemains, type Remains } from '../gameplay/render/effects';
 import { evolutionOf, resolveEvolution, stageCode, type EvolutionMode } from '../gameplay/evolution';
 import { drawNebula, drawNexusFloor, warmScene } from '../gameplay/render/backdrop';
@@ -4306,7 +4310,8 @@ export default function NexusSerpentDemo() {
   const createFeastWorld = () => ({
     feast: createFeast(), formation: createFormationState(), hatchlings: [] as Hatchling[], remains: [] as Remains[],
     hole: null as (Hole & { room: number }) | null, holeBite: 0, trail: [] as { x: number; y: number }[],
-    echoHits: new Map<string, number>(), hitStop: 0, pop: 0, chomp: 0, savedRoom: 0
+    echoHits: new Map<string, number>(), hitStop: 0, pop: 0, chomp: 0, savedRoom: 0,
+    lanterns: [] as Lantern[], pairs: [] as Pair<any>[], lawRoom: 0
   });
   const feastWorldRef = useRef(createFeastWorld());
   const selectedGuardianRef = useRef<string>('FOTON');
@@ -4360,6 +4365,8 @@ export default function NexusSerpentDemo() {
   };
   /** Una caída, su luz y su sonido. No decide daño: solo celebra el resultado. */
   const celebrateFall = (creature: any, color: string, width: number, points: { x: number; y: number }[], devoured: boolean) => {
+    if (currentLaw()?.id === 'penumbra') feastWorldRef.current.lanterns = addLantern(feastWorldRef.current.lanterns, creature.x ?? points[0]?.x ?? 0, creature.y ?? points[0]?.y ?? 0);
+    if (devoured) haptics.bite();
     const core = stateRef.current, world = feastWorldRef.current;
     world.feast = feed(world.feast, devoured ? 'devour' : 'kill');
     world.pop = 1;
@@ -4418,6 +4425,18 @@ export default function NexusSerpentDemo() {
   // Sound triggers
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [musicEnabled, setMusicEnabled] = useState(() => safeGetLocalStorage('orbi_music') !== 'off');
+  const [hapticsOn, setHapticsOn] = useState(() => safeGetLocalStorage('orbi_haptics') !== 'off');
+  const stickPointerRef = useRef(-1);
+  haptics.enabled = hapticsOn;
+  /** RV-18: un toque para volver a lo último que jugaste. */
+  const [lastPlay, setLastPlay] = useState<{ mode: 'demo' | 'infinite' | 'nexus_assault' | 'vital_flow'; guardian: GuardianId }>(() => {
+    try {
+      const v = JSON.parse(safeGetLocalStorage('orbi_last_play') ?? '');
+      if (['demo', 'infinite', 'nexus_assault', 'vital_flow'].includes(v.mode) && v.guardian in GUARDIAN_THEMES) return v;
+    } catch { /* primera vez */ }
+    return { mode: 'nexus_assault', guardian: 'FOTON' as GuardianId };
+  });
+  const [pendingPlay, setPendingPlay] = useState<typeof lastPlay | null>(null);
   const [lastSoundTrigger, setLastSoundTrigger] = useState<string>('');
 
   // Game UI/Screens state
@@ -5642,7 +5661,7 @@ export default function NexusSerpentDemo() {
         gridStepTimer: 0,
         direction: { x: 1, y: 0 },
         desiredDirection: { x: 1, y: 0 },
-        hasStartedMoving: true,
+        hasStartedMoving: false,
         collapseReason: null as string | null,
         spawnGraceTimer: 1.25,
         resizeGraceTimer: 0,
@@ -6109,6 +6128,10 @@ export default function NexusSerpentDemo() {
       playWidth *= VITAL_FLOW_ARENA_SCALE;
       playHeight *= VITAL_FLOW_ARENA_SCALE;
     }
+    // RV-18: en teléfono la arena salía de 168 unidades de ancho, imposible de jugar. Lado corto fijo y forma de la pantalla.
+    const phone = phoneMode(dimensions.width, dimensions.height);
+    if (phone === 'portrait') { playWidth = 640; playHeight = 640 * (dimensions.height - 250) / Math.max(1, dimensions.width - 24); }
+    if (phone === 'landscape') { playHeight = 600; playWidth = 600 * (dimensions.width - 40) / Math.max(1, dimensions.height - 110); }
 
     // Center around the standard arena coordinates to utilize the node structure
     const centerX = 1425;
@@ -6236,7 +6259,7 @@ export default function NexusSerpentDemo() {
     const viewW = Math.max(1, dimensions.width);
     const viewH = Math.max(1, dimensions.height);
     const padding = Math.min(20, viewW * 0.025, viewH * 0.025);
-    let zoom = core.camera.zoom;
+    let zoom = core.camera.zoom * phoneZoom(viewW, viewH);
     let centerX = core.camera.x;
     let centerY = core.camera.y;
 
@@ -6609,7 +6632,7 @@ export default function NexusSerpentDemo() {
         core.camera.shakeTime = 16;
         core.camera.shakeIntensity = 9.0;
         triggerAudioSign('Fuga de plasma (DAÑO)', 'blackout');
-        setDamageFlashing(true);
+        haptics.hurt(); setDamageFlashing(true);
         setTimeout(() => setDamageFlashing(false), 240);
 
         core.floatingTexts.push({
@@ -6828,7 +6851,7 @@ export default function NexusSerpentDemo() {
         core.camera.shakeIntensity = 12;
         triggerAudioSign('Fuga de plasma (DAÑO)', 'blackout');
         triggerBurstSparks(p.x, p.y, '#f43f5e', 'BLACKOUT_SMOKE', 25);
-        setDamageFlashing(true);
+        haptics.hurt(); setDamageFlashing(true);
         setTimeout(() => setDamageFlashing(false), 240);
 
         p.targetLength = Math.max(8, p.targetLength - 2);
@@ -8590,7 +8613,7 @@ export default function NexusSerpentDemo() {
       serpent.aiState = 'retreat'; serpent.aiTimer = 0; serpent.chargeCooldown = 4;
       serpent.lastHitByTailTime = survival.elapsedTime;
       if (serpent.hp <= 0) celebrateFall({ isElite: alpha }, blackoutHex(serpent), serpent.radius * ANTI_FORM.width, serpent.segments, false);
-      p.score += 150; combatSfx.crash();
+      p.score += 150; combatSfx.crash(); haptics.crash();
       feastWorldRef.current.hitStop = Math.max(feastWorldRef.current.hitStop, 6);
       core.camera.shakeTime = 12; core.camera.shakeIntensity = 6;
       triggerBurstSparks(serpent.x, serpent.y, '#ffffff', 'EVOLUTION_EXPLOSION', 18);
@@ -8620,7 +8643,7 @@ export default function NexusSerpentDemo() {
       core.camera.shakeIntensity = 7.0;
 
       triggerAudioSign('Colisión cabeza (Alto Daño)', 'blackout');
-      setDamageFlashing(true);
+      haptics.hurt(); setDamageFlashing(true);
       setTimeout(() => setDamageFlashing(false), 200);
 
       core.floatingTexts.push({
@@ -8949,7 +8972,7 @@ export default function NexusSerpentDemo() {
 
     // Tick grace timer
     if (vf.spawnGraceTimer > 0) {
-      vf.spawnGraceTimer = Math.max(0, vf.spawnGraceTimer - dt);
+      vf.spawnGraceTimer = Math.max(0, vf.spawnGraceTimer - dt / 60);
     }
 
     const speed = getVitalFlowMoveSpeed(vf.pickupsCollected);
@@ -9152,6 +9175,9 @@ export default function NexusSerpentDemo() {
     }
 
     const vf = core.vitalFlow;
+
+    // RV-18: como la viborita, espera tu primer giro. Antes arrancaba sola y en teléfono chocaba en 1,6 s.
+    if (!vf.hasStartedMoving) return;
 
     // Update time
     vf.elapsedTime += (1 / 60) * dt;
@@ -9882,9 +9908,12 @@ export default function NexusSerpentDemo() {
   const updateSurvivalMoments = (dt: number) => {
     const core = stateRef.current, survival = core.survival, p = core.player;
     if (!survival) return;
-    const d = survival.director;
-    const moment = tickDirector(d, p, survival.elapsedTime, dt, core.arenaWidth, core.arenaSize, Math.random, dimensions.height < 560 ? 230 : 330);
-    if (moment.offered) { combatSfx.offer(); showSurvivalBanner('ELIGE UNA ENERGÍA', 'Toca una ofrenda: las otras dos se apagan'); }
+    const d = survival.director, wide = phoneMode(dimensions.width, dimensions.height) === 'landscape';
+    const moment = tickDirector(d, p, survival.elapsedTime, dt, core.arenaWidth, core.arenaSize, Math.random,
+      Math.max(230, Math.min(330, Math.min(dimensions.width, dimensions.height) / (2 * getViewportCamera().zoom) + 20)),
+      wide ? (dimensions.height / 2 - 75) / getViewportCamera().zoom : Infinity);
+    // En horizontal el aviso taparía una ofrenda; los rótulos de cada una ya explican la elección.
+    if (moment.offered) { combatSfx.offer(); if (!wide) showSurvivalBanner('ELIGE UNA ENERGÍA', 'Toca una ofrenda: las otras dos se apagan'); }
     if (moment.goldenIn) { combatSfx.gold(); showSurvivalBanner('SERPIENTE DE ORO', 'Alcánzala antes de que escape'); }
     if (moment.rain) { combatSfx.awaken(); showSurvivalBanner('LLUVIA DE LUZ', 'Doce segundos de esencias'); }
     if (moment.picked) {
@@ -9996,69 +10025,52 @@ export default function NexusSerpentDemo() {
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const core = stateRef.current;
     if (core.gameState !== 'PLAYING') return;
-
-    if (core.gameMode === 'vital_flow') {
-      core.activeControlMode = 'mouse';
-      updatePointerVector(e.clientX, e.clientY);
+    if (e.pointerType === 'touch') {
+      // RV-18: manda el primer dedo; el segundo queda libre para el pulso.
+      if (core.joystick.active) return;
+      core.activeControlMode = 'touch';
+      stickPointerRef.current = e.pointerId;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* puntero ya liberado */ }
+      Object.assign(core.joystick, { active: true, startX: e.clientX, startY: e.clientY, curX: e.clientX, curY: e.clientY });
+      setShowStartHint(false);
       return;
     }
-
-    if (e.pointerType === 'touch' || isTouchDevice) {
-      core.activeControlMode = 'touch';
-      core.joystick.active = true;
-      core.joystick.startX = e.clientX;
-      core.joystick.startY = e.clientY;
-      core.joystick.curX = e.clientX;
-      core.joystick.curY = e.clientY;
-    } else {
-      core.activeControlMode = 'mouse';
-      core.lastPointerX = e.clientX;
-      core.lastPointerY = e.clientY;
-      updatePointerVector(e.clientX, e.clientY);
-    }
+    core.activeControlMode = 'mouse';
+    core.lastPointerX = e.clientX;
+    core.lastPointerY = e.clientY;
+    updatePointerVector(e.clientX, e.clientY);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const core = stateRef.current;
     if (core.gameState !== 'PLAYING') return;
-
-    if (core.gameMode === 'vital_flow') {
-      core.activeControlMode = 'mouse';
-      updatePointerVector(e.clientX, e.clientY);
+    if (e.pointerType === 'touch') {
+      if (!core.joystick.active || stickPointerRef.current !== e.pointerId || cinematicActiveRef.current) return;
+      if (core.gameMode === 'vital_flow') {
+        const turn = swipeDirection(core.joystick, e.clientX, e.clientY);
+        const going = core.vitalFlow?.direction;
+        if (turn && core.vitalFlow && !(going && core.vitalFlow.hasStartedMoving && turn.x === -going.x && turn.y === -going.y)) {
+          core.vitalFlow.desiredDirection = turn;
+          core.vitalFlow.hasReceivedInput = true;
+          core.vitalFlow.hasStartedMoving = true;
+        }
+        return;
+      }
+      const angle = dragStick(core.joystick, e.clientX, e.clientY);
+      if (angle !== null) core.player.targetAngle = angle;
       return;
     }
-
-    if (e.pointerType === 'touch') {
-      core.activeControlMode = 'touch';
-    } else {
-      // Mouse movement filter threshold
-      const dx = Math.abs(e.clientX - core.lastPointerX);
-      const dy = Math.abs(e.clientY - core.lastPointerY);
-      if (dx > 2 || dy > 2) {
-        core.activeControlMode = 'mouse';
-        core.lastPointerX = e.clientX;
-        core.lastPointerY = e.clientY;
-      }
-    }
-
-    if (core.joystick.active) {
-      core.joystick.curX = e.clientX;
-      core.joystick.curY = e.clientY;
-      const dx = e.clientX - core.joystick.startX;
-      const dy = e.clientY - core.joystick.startY;
-      if (Math.hypot(dx, dy) > 8) {
-        core.joystick.angle = Math.atan2(dy, dx);
-        core.player.targetAngle = core.joystick.angle;
-      }
-    } else {
-      if (core.activeControlMode === 'mouse') {
-        updatePointerVector(e.clientX, e.clientY);
-      }
-    }
+    if (core.gameMode !== 'vital_flow' && Math.abs(e.clientX - core.lastPointerX) <= 2 && Math.abs(e.clientY - core.lastPointerY) <= 2) return;
+    core.activeControlMode = 'mouse';
+    core.lastPointerX = e.clientX;
+    core.lastPointerY = e.clientY;
+    updatePointerVector(e.clientX, e.clientY);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch' && stickPointerRef.current !== e.pointerId) return;
     stateRef.current.joystick.active = false;
+    stickPointerRef.current = -1;
   };
 
   const updatePointerVector = (pointerX: number, pointerY: number) => {
@@ -10750,6 +10762,7 @@ export default function NexusSerpentDemo() {
     finalDamage = applyGaiaDamageBonus(finalDamage, gaiaSeconds, Boolean(enemy.isBoss));
     // RV-15: jefe aturdido = ventana de castigo. Postura del cuerpo aplica a los disparos propios.
     const world = feastWorldRef.current;
+    if (currentLaw()?.id === 'penumbra' && inLight(world.lanterns, enemy.x, enemy.y)) finalDamage *= LANTERN_POWER;
     if (enemy.isBoss && enemy.rush?.phase === 'stunned') finalDamage *= 1.5;
     if (context?.source === 'projectile') finalDamage *= FORMATIONS[world.formation.active].damage;
     if (dailyRef.current) finalDamage *= context?.source === 'projectile' ? dailyRef.current.rule.shot : context?.source === 'resonance_loop' ? dailyRef.current.rule.loop : 1;
@@ -12603,7 +12616,7 @@ export default function NexusSerpentDemo() {
 
     // RV-15: tras la sala 25, cada jefe abre portales. La recompensa rara se conserva para la sala siguiente.
     if (isPortalRoom(currentRoom)) {
-      const portals: AssaultUpgrade[] = (Object.keys(UNIVERSES) as UniverseId[]).map(id => ({
+      const portals: AssaultUpgrade[] = choosePortals(run.universe, codexRef.current.universes, Math.random).map(id => ({
         id: 'portal_' + id, title: UNIVERSES[id].name, rarity: 'legendary' as UpgradeRarity,
         description: UNIVERSES[id].law + ' ' + UNIVERSES[id].gift,
         apply: r => {
@@ -12919,7 +12932,7 @@ export default function NexusSerpentDemo() {
     // IMPLEMENTACIÓN 9 — MEJORAS DEFENSIVAS BÁSICAS
     availableOptions.push({
       id: 'def_vital_plating',
-      title: 'VITAL PLATING',
+      title: 'PLACAS VITALES',
       description: 'Acoplamiento blindado. +10 Max HP. Reduce el daño recibido en la cola un 5% de forma permanente.',
       rarity: 'common',
       apply: (r) => {
@@ -12943,8 +12956,8 @@ export default function NexusSerpentDemo() {
 
     availableOptions.push({
       id: 'def_tail_condenser',
-      title: 'TAIL CONDENSER',
-      description: 'Condensador de masa de plasma. Aumenta el daño de Tail Strike un 8% permanentemente, incrementando su cooldown un 10%.',
+      title: 'CONDENSADOR DE COLA',
+      description: 'Condensador de masa de plasma. Aumenta el daño del coletazo un 8% permanentemente, incrementando su cooldown un 10%.',
       rarity: 'rare',
       apply: (r) => {
         r.tailDamageMultiplier = (r.tailDamageMultiplier ?? 1.0) * 1.08;
@@ -12955,7 +12968,7 @@ export default function NexusSerpentDemo() {
 
     availableOptions.push({
       id: 'def_core_stabilizer',
-      title: 'CORE STABILIZER',
+      title: 'ESTABILIZADOR DE NÚCLEO',
       description: 'Absorbedor cinético de impacto. Restaura un 8% de vida máxima y aumenta la resistencia al daño un 15% durante la siguiente sala.',
       rarity: 'epic',
       apply: (r) => {
@@ -12967,7 +12980,7 @@ export default function NexusSerpentDemo() {
 
     availableOptions.push({
       id: 'def_radar_focus',
-      title: 'RADAR FOCUS',
+      title: 'RADAR AFINADO',
       description: 'Filtro espectral avanzado. El último enemigo queda detectado hiper-visible en radar y el tracking de Elites resalta 20% más.',
       rarity: 'common',
       apply: (r) => {
@@ -13161,7 +13174,7 @@ export default function NexusSerpentDemo() {
     p.lastHitTime = Date.now();
 
     // Trigger controlled screen flash
-    setDamageFlashing(true);
+    haptics.hurt(); setDamageFlashing(true);
     setTimeout(() => setDamageFlashing(false), 200);
 
     // Camera Shake feedback
@@ -14404,6 +14417,19 @@ export default function NexusSerpentDemo() {
         }
       }
     } else if (world.trail.length) { world.trail = []; world.echoHits.clear(); }
+    // RV-18: cada sala empieza con su propia luz y sus propios reflejos.
+    if (world.lawRoom !== run.roomIndex) { world.lawRoom = run.roomIndex; world.lanterns = []; world.pairs = []; }
+    for (const l of world.lanterns) l.age += dt;
+    if (law?.id === 'espejo' && run.run?.status === 'combat') {
+      const mirrored = reflectFoes(run.enemies as any[], ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT);
+      if (mirrored.pairs.length) { run.enemies = mirrored.foes as any; world.pairs.push(...mirrored.pairs); }
+      const linked = linkPairs(world.pairs);
+      world.pairs = linked.alive;
+      for (const twin of linked.fall) {
+        triggerBurstSparks(twin.x, twin.y, UNIVERSES.espejo.color, 'EVOLUTION_EXPLOSION', 16);
+        applyAssaultDamageToEnemy(twin, 9999, { source: 'mirror' });
+      }
+    }
     if (law?.id === 'singularidad') {
       if (!world.hole || world.hole.room !== run.roomIndex) world.hole = { ...placeHole(p, ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT), room: run.roomIndex };
       const hole = world.hole;
@@ -14435,6 +14461,8 @@ export default function NexusSerpentDemo() {
     world.pop = Math.max(0, world.pop - 0.08 * step);
     world.chomp = Math.max(0, world.chomp - 0.09 * step);
     if (world.hole) drawHole(ctx, world.hole, time, low);
+    if (world.lanterns.length) drawLanterns(ctx, world.lanterns, time);
+    if (world.pairs.length) drawReflections(ctx, world.pairs, ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT, core.player, time);
     if (world.trail.length > 150) {
       const ghost: { x: number; y: number }[] = [];
       for (let i = 120; i < world.trail.length; i += 5) ghost.push(world.trail[i]);
@@ -16259,6 +16287,11 @@ export default function NexusSerpentDemo() {
     dailyFramesRef.current = 0;
     selectedGuardianRef.current = guardian;
     setDailyResult(null);
+    if (!daily) {
+      const mark = { mode: gameMode as typeof lastPlay.mode, guardian };
+      setLastPlay(mark);
+      safeSetLocalStorage('orbi_last_play', JSON.stringify(mark));
+    }
     setSelectedGuardian(guardian);
     setGameState('PLAYING');
     setSurvivalSummary(null); // Clear previous survival run summary
@@ -16306,6 +16339,26 @@ export default function NexusSerpentDemo() {
     setPendingDaily(null);
     handleStartPlaying(pendingDaily.guardian as GuardianId, pendingDaily);
   }, [pendingDaily, gameMode, selectedGuardian]);
+
+  const playLast = () => { setGameMode(lastPlay.mode); setSelectedGuardian(lastPlay.guardian); setPendingPlay(lastPlay); };
+  useEffect(() => {
+    if (!pendingPlay || gameMode !== pendingPlay.mode || selectedGuardian !== pendingPlay.guardian) return;
+    setPendingPlay(null);
+    handleStartPlaying(pendingPlay.guardian);
+  }, [pendingPlay, gameMode, selectedGuardian]);
+  // RV-18: una llamada o cambiar de app pausa la partida; al jugar, la pantalla no se apaga.
+  useEffect(() => {
+    if (gameState !== 'PLAYING') return;
+    const release = keepAwake();
+    const leave = () => {
+      if (document.visibilityState !== 'hidden') return;
+      stateRef.current.joystick.active = false;
+      stateRef.current.keys = {};
+      setGameState('PAUSED');
+    };
+    document.addEventListener('visibilitychange', leave);
+    return () => { release(); document.removeEventListener('visibilitychange', leave); };
+  }, [gameState]);
 
   // Return to Choose Screen
   const handleBackToSelect = () => {
@@ -17412,7 +17465,7 @@ export default function NexusSerpentDemo() {
               triggerBurstSparks(p.x, p.y, '#f43f5e', 'BLACKOUT_SMOKE', 22);
 
               // Flash screen
-              setDamageFlashing(true);
+              haptics.hurt(); setDamageFlashing(true);
               setTimeout(() => setDamageFlashing(false), 240);
 
               // Substract segment length as physical decay
@@ -18048,6 +18101,15 @@ export default function NexusSerpentDemo() {
           ctx.save();
           ctx.scale(dpr, dpr);
           if (currentLaw()?.id === 'memoria') drawMemoryFilter(ctx, dimensions.width, dimensions.height);
+          if (currentLaw()?.id === 'penumbra' && core.assaultRun) {
+            const run = core.assaultRun;
+            drawDarkness(ctx, getViewportCamera(), core.player, core.player.angle, core.player.segments, feastWorldRef.current.lanterns,
+              [...run.projectiles, ...(run.enemies as any[]).filter(e => e.rush && e.rush.phase !== 'idle')] as any[], run.enemies as any[], core.vitalEnergyWind);
+          }
+          if (core.joystick.active) {
+            const box = canvas.getBoundingClientRect(), j = core.joystick;
+            drawStick(ctx, { active: true, startX: j.startX - box.left, startY: j.startY - box.top, curX: j.curX - box.left, curY: j.curY - box.top }, GUARDIAN_THEMES[core.activeGuardian].primaryColor);
+          }
           drawOffscreenThreats(ctx);
           if (core.gameMode === 'infinite' && core.survival) {
             const seen = getViewportCamera();
@@ -19223,6 +19285,7 @@ export default function NexusSerpentDemo() {
     }
     if (p.drawnStage !== evolution.stage && core.gameState === 'PLAYING') {
       const joined = core.gameMode === 'nexus_assault' && p.drawnStage !== undefined ? core.assaultRun?.modules[core.assaultRun.modules.length - 1]?.element : undefined;
+      haptics.join();
       if (joined) combatSfx.join(joined);
       recoverMemory(evolution.stage);
     }
@@ -19424,33 +19487,24 @@ export default function NexusSerpentDemo() {
 
   const progressionData = getEvolveProgression();
   const themeSpecs = GUARDIAN_THEMES[selectedGuardian];
+  const phone = phoneMode(dimensions.width, dimensions.height);
+  const run = stateRef.current.assaultRun;
+  const choosingUpgrade = gameState === 'PLAYING' && gameMode === 'nexus_assault' && Boolean(run && (run.run?.status === 'upgrade_selection' || run.showUpgradePanel));
+  const phoneFacts = () => {
+    const core = stateRef.current, clock = `${Math.floor(core.timeElapsed / 60)}:${String(Math.floor(core.timeElapsed % 60)).padStart(2, '0')}`;
+    const score = { label: 'Puntos', value: Math.round(stats.score).toLocaleString('es-CL') };
+    if (gameMode === 'nexus_assault') return [{ label: 'Sala', value: `Sala ${run?.roomIndex ?? 1}` }, score];
+    if (gameMode === 'demo') return [{ label: 'Nodos', value: `${litCount(core.vitalNet)} de 9 nodos` }, score];
+    return [{ label: 'Tiempo', value: clock }, score];
+  };
 
   return (
     <div
       ref={containerRef}
       id="nexus-serpent-root"
+      data-phone={phone === "none" ? undefined : phone}
       className="relative w-full h-screen select-none overflow-hidden font-sans text-white bg-[#020617]"
     >
-      {/* REBOOT 0.9 — Orientation Lock Overlay (Part 5) */}
-      {viewport.isTouch && viewport.orientation === 'portrait' && (
-        <div className="absolute inset-0 z-50 bg-[#020617]/95 backdrop-blur-lg flex flex-col justify-center items-center p-6 text-center animate-fade-in">
-          <div className="max-w-xs flex flex-col items-center">
-            <div className="w-16 h-16 rounded-full bg-cyan-950/40 border border-cyan-400/30 text-cyan-400 flex items-center justify-center mb-6 animate-pulse">
-              <RotateCw className="w-8 h-8 animate-spin" style={{ animationDuration: '4s' }} />
-            </div>
-            <h2 className="font-display font-extrabold text-lg tracking-wider text-white uppercase">
-              Girar Dispositivo
-            </h2>
-            <p className="font-mono text-[9.5px] text-cyan-400 uppercase tracking-widest mt-1">
-              Modo Horizontal Requerido
-            </p>
-            <p className="text-xs text-slate-400 mt-4 leading-relaxed">
-              Por favor, rote su dispositivo a modo horizontal para una óptima distribución espacial de los controles de la Red Vital.
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* Damage flashing layer */}
       {damageFlashing && (
         <div className="absolute inset-0 z-35 bg-red-950/20 border-[8px] border-red-500/30 pointer-events-none animate-pulse" />
@@ -19544,8 +19598,16 @@ export default function NexusSerpentDemo() {
       {gameState === 'PLAYING' && (
         <>
           {/* GLOBAL TACTICAL HUD GRID (Standardized - Módulo 6A) */}
+          {phone === 'portrait' && (
+            <PhoneHud
+              life={gameMode === 'nexus_assault' ? run?.hp ?? 0 : Math.min(100, stats.energy)} lifeMax={gameMode === 'nexus_assault' ? run?.maxHp ?? 100 : 100}
+              facts={phoneFacts()} stage={`E${evolutionOf(stateRef.current).stage}`} progress={evolutionOf(stateRef.current).progress * 100} color={themeSpecs.primaryColor}
+              alert={gameMode === 'demo' && stateRef.current.vitalNet?.nodes.some(n => n.attackedBy) ? 'Nodo atacado' : undefined}
+              onPause={() => setGameState('PAUSED')}
+            />
+          )}
           <div 
-            className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col gap-3"
+            className={`orbi-hud absolute top-0 left-0 right-0 z-30 pointer-events-none flex-col gap-3 ${phone === 'portrait' ? 'hidden' : 'flex'}`}
             style={{
               paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)',
               paddingLeft: 'calc(env(safe-area-inset-left, 0px) + 12px)',
@@ -19764,7 +19826,7 @@ export default function NexusSerpentDemo() {
           {gameMode !== 'vital_flow' && (
             <div 
               className={`absolute z-25 pointer-events-auto flex flex-col items-center gap-1 ${
-                "bottom-6 right-8"
+                phone === 'portrait' ? "bottom-[92px] right-4" : "bottom-6 right-8"
               }`}
               style={isTouchDevice ? {
                 paddingBottom: 'calc(env(safe-area-inset-bottom, 0px))',
@@ -19772,9 +19834,12 @@ export default function NexusSerpentDemo() {
               } : undefined}
             >
               <button
-                onClick={triggerGuardianAbility}
-                disabled={abilityCooldownRemaining > 0}
-                className={`w-14 h-14 rounded-full border bg-[#030712]/90 flex flex-col items-center justify-center transition duration-150 hover:scale-105 active:scale-95 shadow-2xl relative cursor-pointer ${
+                // El segundo dedo no genera clic mientras el primero dirige: se responde al contacto. El clic queda para teclado.
+                onPointerDown={e => { e.preventDefault(); if (abilityCooldownRemaining <= 0) triggerGuardianAbility(); }}
+                onClick={e => { if (e.detail === 0 && abilityCooldownRemaining <= 0) triggerGuardianAbility(); }}
+                aria-label={themeSpecs.abilityName}
+                aria-disabled={abilityCooldownRemaining > 0}
+                className={`${phone === 'none' ? 'w-14 h-14' : 'w-[72px] h-[72px]'} rounded-full border bg-[#030712]/90 flex flex-col items-center justify-center transition duration-150 hover:scale-105 active:scale-95 shadow-2xl relative cursor-pointer ${
                   abilityDenied 
                     ? 'animate-wiggle border-red-500 text-red-500' 
                     : abilityCooldownRemaining > 0 
@@ -19797,13 +19862,13 @@ export default function NexusSerpentDemo() {
                   </span>
                 )}
               </button>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-[#22d3ee] bg-cyan-950/20 px-2 py-0.5 border border-cyan-500/10 rounded">
+              <span className={`${phone === 'none' ? '' : 'hidden'} font-mono text-[9px] uppercase tracking-widest text-[#22d3ee] bg-cyan-950/20 px-2 py-0.5 border border-cyan-500/10 rounded`}>
                 {themeSpecs.abilityName} {isTouchDevice ? "[TAP]" : "[ESPACIO]"}
               </span>
             </div>
           )}
 
-          {gameMode === 'vital_flow' && (
+          {gameMode === 'vital_flow' && phone === 'none' && (
             <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 z-25 pointer-events-none flex flex-col items-center gap-1">
               <span className="font-mono text-[10px] uppercase tracking-widest text-[#10b981] bg-emerald-950/30 px-3 py-1.5 border border-emerald-500/20 rounded-lg shadow-lg">
                 VITAL FLOW — CONTROL EL FLUJO
@@ -19811,28 +19876,14 @@ export default function NexusSerpentDemo() {
             </div>
           )}
 
-          {/* Touch Joystick Overlay representation for mobile devices (REBOOT 0.9) */}
-          {isTouchDevice && (
-            <div 
-              className="absolute bottom-6 left-8 z-15 pointer-events-none"
-              style={{
-                paddingBottom: 'calc(env(safe-area-inset-bottom, 0px))',
-                paddingLeft: 'calc(env(safe-area-inset-left, 0px))',
-              }}
-            >
-              <div className="w-20 h-20 rounded-full border border-white/10 bg-slate-950/30 backdrop-blur-xs flex items-center justify-center">
-                <div className="w-8 h-8 rounded-full bg-cyan-500/35 border border-cyan-400/50 animate-pulse" />
-              </div>
-              {showStartHint && gameMode !== 'demo' && (
-                <span className="absolute top-full left-0 right-0 text-center font-mono text-[9px] text-slate-300 mt-1 uppercase tracking-widest bg-[#030712]/90 border border-cyan-500/15 px-2.5 py-1 rounded animate-fade-in duration-300">
-                  {gameMode === 'vital_flow' ? "Absorbe esencias. Evita bordes." : "Arrastra para dirigir la energía ORBI"}
-                </span>
-              )}
-            </div>
+          {(gameMode === 'vital_flow' ? stateRef.current.vitalFlow?.hasStartedMoving === false && !cinematicActive : isTouchDevice && showStartHint) && (
+            <p className="absolute bottom-[22%] inset-x-6 z-15 pointer-events-none text-center text-lg font-bold text-white [text-shadow:0_2px_8px_#000]">
+              {gameMode === 'vital_flow' ? (isTouchDevice ? 'Desliza para empezar' : 'Muévete para empezar') : 'Apoya el pulgar donde quieras y arrastra'}
+            </p>
           )}
 
           {/* Compact Control Hint for Red Vital (REBOOT 0.9 / Surgical Glassmorphism) */}
-          {gameMode === 'demo' && showCompactControlHint && (
+          {gameMode === 'demo' && showCompactControlHint && !isTouchDevice && (
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-45 p-3 sm:p-3.5 bg-[#030712]/80 border border-cyan-550/25 rounded-xl backdrop-blur-md shadow-[0_0_20px_rgba(34,211,238,0.15)] pointer-events-none max-w-sm animate-fade-in duration-300">
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" />
@@ -19969,23 +20020,23 @@ export default function NexusSerpentDemo() {
 
           {/* NEXUS ASSAULT UPGRADE PANEL OVERLAY (Asalto Hotfix 1.1d) */}
           {gameMode === 'nexus_assault' && stateRef.current.assaultRun && (stateRef.current.assaultRun.run.status === 'upgrade_selection' || stateRef.current.assaultRun.showUpgradePanel) && (
-            <div className="absolute inset-0 z-50 bg-[#020617ef]/98 backdrop-blur-lg flex flex-col justify-center items-center p-4 sm:p-6 text-center animate-fade-in pointer-events-auto overflow-y-auto">
-              <div className="max-w-4xl w-full flex flex-col items-center gap-4 sm:gap-6 my-auto py-6">
+            <div className="orbi-cards-panel absolute inset-0 z-50 bg-[#020617ef]/98 backdrop-blur-lg flex flex-col justify-center items-center p-4 sm:p-6 text-center animate-fade-in pointer-events-auto overflow-y-auto">
+              <div className="orbi-cards-inner max-w-4xl w-full flex flex-col items-center gap-4 sm:gap-6 my-auto py-6">
                 
                 {/* Header */}
                 <div className="flex flex-col items-center gap-1 sm:gap-2">
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full border border-amber-500/30 bg-amber-950/20 flex items-center justify-center text-amber-400 animate-pulse shadow-[0_0_20px_rgba(245,158,11,0.2)]">
+                  <div className="orbi-cards-spark w-10 h-10 sm:w-12 sm:h-12 rounded-full border border-amber-500/30 bg-amber-950/20 flex items-center justify-center text-amber-400 animate-pulse shadow-[0_0_20px_rgba(245,158,11,0.2)]">
                     <Sparkles className="w-5 sm:w-6 sm:h-6 h-5" />
                   </div>
-                  <span className="font-mono text-[9px] sm:text-[10px] text-amber-400 font-bold uppercase tracking-widest leading-none mt-1 sm:mt-2">SALA COMPLETADA</span>
+                  <span className="font-mono text-[9px] sm:text-[10px] text-amber-400 font-bold uppercase tracking-widest leading-none mt-1 sm:mt-2">SALA COMPLETADA{run?.gradeHistory?.length ? ` · RANGO ${run.gradeHistory[run.gradeHistory.length - 1]}` : ''}</span>
                   <h2 className="font-display font-black text-xl sm:text-3xl text-white tracking-widest mt-1">
-                    {upgradesList[0]?.id?.startsWith('portal_') ? 'ELIGE UN UNIVERSO' : 'SELECCIONA MEJORA DEL CORE'}
+                    {upgradesList[0]?.id?.startsWith('portal_') ? 'ELIGE UN UNIVERSO' : 'ELIGE UNA MEJORA'}
                   </h2>
-                  <div className="w-24 sm:w-32 h-[1.5px] bg-gradient-to-r from-transparent via-amber-400 to-transparent my-1" />
+                  <div className="orbi-cards-rule w-24 sm:w-32 h-[1.5px] bg-gradient-to-r from-transparent via-amber-400 to-transparent my-1" />
                 </div>
 
                 {/* Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 w-full max-w-3xl mt-2 sm:mt-4">
+                <div className="orbi-cards-grid grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 w-full max-w-3xl mt-2 sm:mt-4">
                   {upgradesList && upgradesList.map((upgrade, index) => {
                     const rarityColors: Record<string, string> = {
                       common: 'border-slate-800 bg-slate-950/60 hover:border-slate-500 hover:shadow-[0_0_15px_rgba(255,255,255,0.05)] text-slate-300',
@@ -20003,9 +20054,9 @@ export default function NexusSerpentDemo() {
                       <button
                         key={upgrade.id || index}
                         onClick={() => selectAssaultUpgrade(upgrade)}
-                        className={`flex flex-col text-left p-4 sm:p-5 rounded-2xl border backdrop-blur-xs transition duration-200 hover:scale-[1.02] active:scale-95 cursor-pointer flex-1 gap-3 sm:gap-4 ${rarityColors[upgrade.rarity] || rarityColors.common}`}
+                        className={`orbi-card flex flex-col text-left p-4 sm:p-5 rounded-2xl border backdrop-blur-xs transition duration-200 hover:scale-[1.02] active:scale-95 cursor-pointer flex-1 gap-3 sm:gap-4 ${rarityColors[upgrade.rarity] || rarityColors.common}`}
                       >
-                        <div className="flex justify-between items-center w-full">
+                        <div className="orbi-card-top flex justify-between items-center w-full">
                           <span className={`text-[8.5px] sm:text-[9px] font-mono font-bold uppercase px-2 py-0.5 border rounded ${badgeColors[upgrade.rarity] || badgeColors.common}`}>
                             {({ common: 'Común', rare: 'Rara', epic: 'Épica', legendary: 'Legendaria' } as Record<string, string>)[upgrade.rarity] ?? upgrade.rarity}
                           </span>
@@ -20013,22 +20064,22 @@ export default function NexusSerpentDemo() {
                         </div>
                         
                         {upgrade.id?.startsWith('portal_') && (
-                          <div className="mx-auto w-24 h-24 rounded-full" aria-hidden="true" style={{ background: `radial-gradient(circle, #020106 34%, ${UNIVERSES[upgrade.id.slice(7) as UniverseId].color} 38%, transparent 70%)` }} />
+                          <div className="orbi-card-art orbi-portal mx-auto w-24 h-24 rounded-full" aria-hidden="true" style={{ background: `radial-gradient(circle, #020106 34%, ${UNIVERSES[upgrade.id.slice(7) as UniverseId].color} 38%, transparent 70%)` }} />
                         )}
                         {upgrade.element && (
-                          <div className="flex justify-center -my-1"><EnergyCoreIcon element={upgrade.element} size={92} /></div>
+                          <div className="orbi-card-art flex justify-center -my-1"><EnergyCoreIcon element={upgrade.element} size={92} /></div>
                         )}
-                        <div className="flex flex-col gap-1 mt-1">
+                        <div className="orbi-card-text flex flex-col gap-1 mt-1">
                           <h3 className="font-mono font-black text-xs sm:text-sm tracking-wide text-white leading-snug">
                             {upgrade.title}
                           </h3>
                           <p className="font-sans text-[10.5px] sm:text-[11.5px] text-slate-400 leading-relaxed mt-1">
-                            {upgrade.description}
+                            {upgrade.description.replace(/ ?Rareza: \w+\.?/i, '')}
                           </p>
                         </div>
 
-                        <div className="w-full h-[1px] bg-white/5 mt-auto pt-2" />
-                        <div className="flex items-center gap-1.5 font-mono text-[9px] sm:text-[9.5px] text-amber-400 uppercase tracking-widest">
+                        <div className="orbi-card-line w-full h-[1px] bg-white/5 mt-auto pt-2" />
+                        <div className="orbi-card-foot flex items-center gap-1.5 font-mono text-[9px] sm:text-[9.5px] text-amber-400 uppercase tracking-widest">
                           <span>{upgrade.id?.startsWith('portal_') ? 'CRUZAR EL PORTAL' : 'ASIMILAR NÚCLEO'}</span> <ArrowRight className="w-3.5 h-3.5" />
                         </div>
                       </button>
@@ -20078,13 +20129,8 @@ export default function NexusSerpentDemo() {
                   roomEntryBanner.roomType === 'hazard' ? 'text-amber-400' :
                   roomEntryBanner.roomType === 'elite' ? 'text-purple-400' : 'text-slate-300'
                 }`}>
-                  {roomEntryBanner.roomType}
+                  {({ boss: 'Jefe', rest: 'Descanso', hazard: 'Peligro', elite: 'Élite', swarm: 'Enjambre', normal: 'Combate', combat: 'Combate' } as Record<string, string>)[roomEntryBanner.roomType] ?? roomEntryBanner.roomType}
                 </strong>
-              </div>
-              <span className="text-white/10">|</span>
-              <div className="flex items-center gap-1">
-                <span className="text-slate-500">GEOMETRÍA:</span>
-                <strong className="text-white uppercase font-bold">{roomEntryBanner.shape}</strong>
               </div>
             </div>
           </div>
@@ -20092,15 +20138,15 @@ export default function NexusSerpentDemo() {
       )}
 
       {/* Sliding Objective Completed Toast/Banner */}
-      {completedBanner && (
-        <div className={`absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in ${gameMode === "demo" || gameMode === "infinite" ? (dimensions.height < 560 ? "top-14" : gameMode === "infinite" ? "bottom-[12%]" : "bottom-[25%]") : "top-24"}`}>
+      {completedBanner && gameState === 'PLAYING' && !choosingUpgrade && (
+        <div className={`absolute left-1/2 -translate-x-1/2 z-50 pointer-events-none w-full max-w-sm px-4 animate-fade-in ${phone === "portrait" ? "top-[104px]" : gameMode === "demo" || gameMode === "infinite" ? (dimensions.height < 560 ? (gameMode === "infinite" ? "bottom-2" : "top-14") : gameMode === "infinite" ? "bottom-[12%]" : "bottom-[25%]") : "top-24"}`}>
           <div className="bg-slate-950/95 border-2 border-[#fbbf24] p-3 rounded-xl shadow-[0_0_25px_rgba(251,191,36,0.35)] flex items-center gap-3 backdrop-blur-md">
             <div className="w-8 h-8 rounded-full bg-yellow-950/50 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-bounce shrink-0 shadow-[0_0_10px_rgba(251,191,36,0.2)]">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="flex flex-col text-left">
               <span className="font-mono text-[8px] font-black text-[#fbbf24] tracking-widest uppercase">
-                {gameMode === 'infinite' ? 'SUPERVIVENCIA' : 'OBJETIVO COMPLETADO'}
+                {gameMode === 'infinite' ? 'SUPERVIVENCIA' : gameMode === 'nexus_assault' ? 'NEXUS ASSAULT' : 'OBJETIVO COMPLETADO'}
               </span>
               <span className="font-display font-bold text-xs text-slate-100 tracking-wide mt-0.5">
                 {completedBanner.label}
@@ -20154,6 +20200,7 @@ export default function NexusSerpentDemo() {
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onPointerLeave={handlePointerUp}
         className="w-full h-full block cursor-crosshair touch-none bg-[#020617]"
       />
@@ -20169,23 +20216,27 @@ export default function NexusSerpentDemo() {
           <div className="relative z-10 w-full max-w-[1640px] mx-auto flex flex-col items-center pt-4 sm:pt-7">
             
             {/* Top decorative particle spark icon header */}
-            <div className="w-12 h-12 rounded-full bg-yellow-950/45 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-pulse mb-3 shadow-[0_0_25px_rgba(251,191,36,0.4)]">
+            <div className="orbi-menu-extra w-12 h-12 rounded-full bg-yellow-950/45 border border-[#fbbf24]/50 flex items-center justify-center text-yellow-400 animate-pulse mb-3 shadow-[0_0_25px_rgba(251,191,36,0.4)]">
               <Zap className="w-5 h-5" />
             </div>
 
             <h1 className="orbi-premium-title font-display font-black text-4xl sm:text-6xl tracking-[0.15em] text-[#f8fafc] mb-1">
               ORBI NEXUS SERPENT
             </h1>
-            <p className="font-mono text-[10px] sm:text-xs text-cyan-400 uppercase tracking-widest font-semibold mb-6">
+            <p className="orbi-menu-tagline font-mono text-[10px] sm:text-xs text-cyan-400 uppercase tracking-widest font-semibold mb-6">
               DESPIERTA LA RED VITAL · CUATRO MUNDOS · UNA ENERGÍA
             </p>
 
-            <div className="w-full h-[1px] bg-gradient-to-r from-transparent via-cyan-500/25 to-transparent mb-6" />
+            <div className="orbi-menu-extra w-full h-[1px] bg-gradient-to-r from-transparent via-cyan-500/25 to-transparent mb-6" />
 
-            <p className="font-sans text-sm text-slate-200 leading-relaxed max-w-2xl mb-6">
+            <p className="orbi-menu-extra font-sans text-sm text-slate-200 leading-relaxed max-w-2xl mb-6">
               Una pequeña chispa solar de energía ORBI despierta dentro de la Red Vital. Absorbe orbes de luz codificados para evolucionar tu flujo de plasma continuo hacia un Guardián de Luz espectacular.
             </p>
 
+            <button onClick={playLast} className="mb-5 w-full max-w-md min-h-16 rounded-xl bg-cyan-300 hover:bg-cyan-200 active:scale-[0.98] text-slate-950 cursor-pointer transition px-6 py-2.5">
+              <span className="block font-display font-black text-2xl leading-tight">Jugar</span>
+              <span className="block text-[15px] font-semibold leading-tight">{{ demo: 'Red Vital', infinite: 'Supervivencia', nexus_assault: 'Nexus Assault', vital_flow: 'Vital Flow' }[lastPlay.mode]} con {GUARDIAN_THEMES[lastPlay.guardian].name.replace(/^Orbi /i, '')}</span>
+            </button>
             <DailyStrip daily={today} best={dailyLog.best[today.day]} tries={dailyLog.tries[today.day] ?? 0} onPlay={playDaily} />
 
             {/* Mode selection columns */}
@@ -20205,7 +20256,7 @@ export default function NexusSerpentDemo() {
                   <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
                     Enciende los nueve nodos, defiéndelos del Blackout y despierta a GAIA.
                   </p>
-                  <div className="border-t border-white/5 pt-2.5 mb-4">
+                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
                     <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
                     <span className="font-sans text-[10px] text-cyan-300">Explorar / reconstruir / primera partida.</span>
                   </div>
@@ -20236,7 +20287,7 @@ export default function NexusSerpentDemo() {
                   <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
                     Elige energías, haz que tus rivales se estrellen contra tu cuerpo y devora a los menores.
                   </p>
-                  <div className="border-t border-white/5 pt-2.5 mb-4">
+                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
                     <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
                     <span className="font-sans text-[10px] text-purple-300">Récords / práctica / desafío continuo.</span>
                   </div>
@@ -20267,7 +20318,7 @@ export default function NexusSerpentDemo() {
                   <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
                     Limpia cámaras, elige upgrades, integra núcleos ORBI y construye una serpiente multienergética.
                   </p>
-                  <div className="border-t border-white/5 pt-2.5 mb-4">
+                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
                     <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
                     <span className="font-sans text-[10px] text-amber-300">Combate avanzado / builds / salas.</span>
                   </div>
@@ -20298,7 +20349,7 @@ export default function NexusSerpentDemo() {
                   <p className="font-sans text-[11px] text-slate-300 leading-normal mt-1.5 mb-4">
                     Crece continuamente comiendo esencia vital. La colisión con bordes o con tu propio cuerpo desatará el colapso.
                   </p>
-                  <div className="border-t border-white/5 pt-2.5 mb-4">
+                  <div className="orbi-mode-ideal border-t border-white/5 pt-2.5 mb-4">
                     <span className="font-mono text-[8px] text-slate-500 block uppercase tracking-wider">IDEAL PARA:</span>
                     <span className="font-sans text-[10px] text-emerald-300">Habilidad clásica / reflejos / crecimiento puro.</span>
                   </div>
@@ -20344,7 +20395,7 @@ export default function NexusSerpentDemo() {
             </div>
 
             {/* REBOOT 1.0 — INFORMACIÓN Y CRÉDITOS (Parte 3, 4, 11) */}
-            <div className="flex flex-wrap items-center justify-center gap-3 mb-6 font-mono text-[10px] text-slate-400 select-none">
+            <div className="orbi-menu-tools flex flex-wrap items-center justify-center gap-3 mb-6 font-mono text-[10px] text-slate-400 select-none">
               <button
                 onClick={() => setSoundEnabled(!soundEnabled)}
                 className={`flex items-center gap-1.5 cursor-pointer duration-150 active:scale-95 transition-all py-1.5 px-3 border border-slate-500/10 rounded-lg font-semibold uppercase text-[9px] tracking-wider ${
@@ -20364,6 +20415,9 @@ export default function NexusSerpentDemo() {
                 )}
               </button>
 
+              {isTouchDevice && canFullscreen() && (
+                <button onClick={() => void toggleFullscreen()} className="flex items-center cursor-pointer py-1.5 px-3 border border-slate-500/20 rounded-lg font-semibold uppercase text-[9px] tracking-wider text-cyan-200">Pantalla completa</button>
+              )}
               <button
                 onClick={() => { safeSetLocalStorage('orbi_music', musicEnabled ? 'off' : 'on'); setMusicEnabled(!musicEnabled); }}
                 aria-pressed={musicEnabled}
@@ -20776,14 +20830,14 @@ export default function NexusSerpentDemo() {
           <div className="absolute w-[400px] h-[400px] -bottom-20 -right-20 rounded-full bg-indigo-600/5 blur-[100px] pointer-events-none" />
 
           {/* Header */}
-          <div className="relative z-10 text-center max-w-3xl mx-auto">
-            <span className="font-mono text-[10px] text-cyan-400 uppercase tracking-widest bg-cyan-950/30 px-2.5 py-1 border border-cyan-505/20 rounded">
+          <div className="orbi-choose-head relative z-10 text-center max-w-3xl mx-auto">
+            <span className="orbi-choose-tag font-mono text-[10px] text-cyan-400 uppercase tracking-widest bg-cyan-950/30 px-2.5 py-1 border border-cyan-505/20 rounded">
               SALA DE ENLACE · GUARDIANES ENERGÉTICOS
             </span>
             <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-wider mt-1">
               ELIGE TU SERPIENTE
             </h2>
-            <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
+            <p className="orbi-choose-note text-[10px] text-slate-400 mt-1 leading-relaxed">
               Cada energía transforma tu estrategia. Examina los poderes pasivos y activos antes de despertar tu núcleo.
             </p>
           </div>
@@ -20824,7 +20878,7 @@ export default function NexusSerpentDemo() {
                   <p className="text-slate-300 text-xs leading-relaxed mt-2">{GUARDIAN_THEMES[selectedGuardian].abilityDescription}</p>
                 </div>
               </div>
-              <div className="mt-2 rounded-lg border border-white/10 bg-white/5 p-2">
+              <div className="orbi-choose-mods mt-2 rounded-lg border border-white/10 bg-white/5 p-2">
                 <span className="font-mono uppercase tracking-widest text-[10px] text-slate-400">MODIFICADORES BASE DE ESTE GUARDIÁN</span>
                 <div className="grid grid-cols-3 gap-2 text-center mt-2 font-mono">
                   <div><span className="text-[10px] text-slate-400 block">VELOCIDAD</span><strong className="text-white text-sm">x{GUARDIAN_THEMES[selectedGuardian].speedModifier.toFixed(2)}</strong></div>
@@ -20835,7 +20889,7 @@ export default function NexusSerpentDemo() {
             </div>
           </div>
           <div
-            className="relative z-10 w-full max-w-[1450px] mx-auto grid grid-cols-3 gap-1.5 sm:gap-2 my-1"
+            className="orbi-guardian-choice-grid relative z-10 w-full max-w-[1450px] mx-auto grid grid-cols-3 gap-1.5 sm:gap-2 my-1"
             role="group"
             aria-label="Elegir guardián energético"
           >
@@ -20849,25 +20903,25 @@ export default function NexusSerpentDemo() {
                   (selectedGuardian === theme.id ? 'orbi-guardian-choice-selected border-cyan-300 bg-cyan-950/60' : 'border-white/15 bg-slate-950/75 hover:border-cyan-400/50')}
               >
                 <span className="orbi-guardian-token" aria-hidden="true">{GUARDIAN_SIGILS[theme.id]}</span>
-                <strong className="text-white text-[10px] sm:text-xs truncate">{theme.name}</strong>
+                <strong className="text-white text-[10px] sm:text-xs truncate">{phone === 'none' ? theme.name : theme.name.replace(/^Orbi /i, '')}</strong>
                 <span className="sr-only">{theme.element}</span>
               </button>
             ))}
           </div>
 
           {/* Footer Navigation */}
-          <div className="relative z-10 flex flex-row gap-2 items-center justify-between max-w-4xl mx-auto w-full border-t border-cyan-400/20 pt-2">
+          <div className="orbi-choose-foot relative z-10 flex flex-row gap-2 items-center justify-between max-w-4xl mx-auto w-full border-t border-cyan-400/20 pt-2">
             <button
               onClick={handleReturnToMain}
               className="px-4 py-2 bg-transparent border border-white/10 rounded-xl text-slate-400 text-xs font-mono tracking-widest uppercase hover:text-white hover:bg-white/5 duration-150 cursor-pointer w-full sm:w-auto"
             >
-              VOLVER AL INICIO
+              {phone === 'none' ? 'VOLVER AL INICIO' : 'VOLVER'}
             </button>
             <button
               onClick={() => handleStartPlaying(selectedGuardian)}
               className="px-5 py-2 bg-gradient-to-r from-cyan-600 to-indigo-600 border border-cyan-400/20 rounded-xl text-white text-xs font-mono tracking-widest font-bold uppercase hover:from-cyan-500 hover:to-indigo-500 active:scale-95 cursor-pointer duration-150 w-full sm:w-auto"
             >
-              CONFIRMAR GUARDIÁN · DESPERTAR NÚCLEO
+              {phone === 'none' ? 'CONFIRMAR GUARDIÁN · DESPERTAR NÚCLEO' : 'CONFIRMAR Y JUGAR'}
             </button>
           </div>
         </div>
@@ -20877,41 +20931,25 @@ export default function NexusSerpentDemo() {
           SCREEN OVERLAY: PAUSE SCREEN
           ======================================================== */}
       {gameState === 'PAUSED' && (
-        <div className="absolute inset-0 z-40 bg-[#020617f0] backdrop-blur-xl flex flex-col justify-center items-center p-6 text-center animate-fade-in">
-          <div className="relative max-w-sm bg-slate-950/80 border border-cyan-500/15 p-8 rounded-2xl shadow-2xl flex flex-col items-center">
-            
-            <div className="w-10 h-10 rounded-full bg-slate-900 border border-cyan-504/20 text-[#22d3ee] flex items-center justify-center mb-4">
-              <Compass className="w-5 h-5 animate-spin" />
-            </div>
-
-            <h2 className="font-display font-medium text-xl tracking-wider text-white mb-2">
-              PROTOCOLO EN SUSPENSO
-            </h2>
-            <p className="font-sans text-xs text-slate-400 leading-relaxed mb-6">
-              La conexión vital ha sido interrumpida temporalmente. Puedes retomar la modulación del núcleo o reconfigurar la esencia de la entidad.
-            </p>
-
-            <button
-              onClick={handleResumePlay}
-              className="w-full py-3 bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-90 cursor-pointer active:scale-95 duration-150 font-bold mb-3 shadow-[0_0_12px_rgba(14,165,233,0.25)]"
-            >
-              RECONECTAR FLUJO
-            </button>
-            <button
-              onClick={handleBackToSelect}
-              className="w-full py-2.5 bg-transparent border border-white/10 rounded-xl text-xs font-mono tracking-widest uppercase hover:bg-white/5 cursor-pointer duration-150 text-slate-400 mb-3"
-            >
-              RECONFIGURAR ENTIDAD
-            </button>
-          </div>
-        </div>
+        <PauseMenu
+          note={dailyRef.current ? 'Desafío del día en curso. Si sales, el intento no cuenta.' : gameMode === 'nexus_assault' ? `Sala ${run?.roomIndex ?? 1} de Nexus Assault.` : 'Tu partida te espera.'}
+          toggles={[
+            { label: 'Sonido', on: soundEnabled, set: () => setSoundEnabled(!soundEnabled) },
+            { label: 'Música', on: musicEnabled, set: () => { safeSetLocalStorage('orbi_music', musicEnabled ? 'off' : 'on'); setMusicEnabled(!musicEnabled); } },
+            { label: 'Vibración', on: hapticsOn, set: () => { safeSetLocalStorage('orbi_haptics', hapticsOn ? 'off' : 'on'); setHapticsOn(!hapticsOn); } }
+          ]}
+          onResume={handleResumePlay}
+          onRestart={() => (dailyRef.current ? playDaily() : handleStartPlaying(selectedGuardian))}
+          onGuardian={() => { dailyRef.current = null; handleBackToSelect(); }}
+          onMenu={() => { dailyRef.current = null; handleReturnToMain(); }}
+        />
       )}
 
       {/* ========================================================
           SCREEN OVERLAY: VICTORY SCREEN (NEXUS STABILIZED)
           ======================================================== */}
       {gameState === 'VICTORY' && endGameStats && (
-        <div className="absolute inset-0 z-40 bg-[#020512f5] backdrop-blur-2xl flex flex-col justify-center items-center p-4 sm:p-6 overflow-y-auto animate-fade-in">
+        <div className="orbi-end absolute inset-0 z-40 bg-[#020512f5] backdrop-blur-2xl flex flex-col justify-center items-center p-4 sm:p-6 overflow-y-auto animate-fade-in">
           
           {/* Atmospheric background glows */}
           <div className="absolute w-[500px] h-[500px] rounded-full bg-emerald-500/5 blur-[130px] pointer-events-none -top-20" />
@@ -21107,7 +21145,7 @@ export default function NexusSerpentDemo() {
           ======================================================== */}
       {gameState === 'GAMEOVER' && (
         gameMode === 'infinite' && survivalSummary ? (
-          <div className="absolute inset-0 z-40 bg-slate-950/95 backdrop-blur-3xl flex flex-col justify-center items-center p-4 sm:p-6 text-center animate-fade-in overflow-y-auto">
+          <div className="orbi-end absolute inset-0 z-40 bg-slate-950/95 backdrop-blur-3xl flex flex-col justify-center items-center p-4 sm:p-6 text-center animate-fade-in overflow-y-auto">
             {/* Ambient Purple/Red Glow behind */}
             <div className="absolute w-[450px] h-[450px] rounded-full bg-purple-950/15 blur-[120px] pointer-events-none" />
             <div className="absolute w-[250px] h-[250px] rounded-full bg-rose-950/10 blur-[80px] pointer-events-none" />
@@ -21199,7 +21237,7 @@ export default function NexusSerpentDemo() {
                 </div>
 
                 {/* Sub-counters (defeated, completed) */}
-                <div className="grid grid-cols-3 gap-2 text-center text-slate-400 text-[10px]">
+                <div className="orbi-tally grid grid-cols-3 gap-2 text-center text-slate-400 text-[10px]">
                   <div className="bg-slate-900/40 p-2 rounded border border-white/5 flex flex-col justify-center">
                     <span className="text-amber-400 font-black text-sm">{survivalSummary.serpentsDefeated}</span>
                     <span className="text-[7.5px] text-slate-500 uppercase mt-0.5">ANTIS PURIFICADAS</span>
@@ -21219,9 +21257,9 @@ export default function NexusSerpentDemo() {
               {/* Retry / Back to Choice Buttons */}
               <button
                 onClick={() => handleStartPlaying(selectedGuardian)}
-                className="w-full py-3 bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500 rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-95 active:scale-95 duration-150 font-black cursor-pointer mb-3 shadow-[0_0_20px_rgba(168,85,247,0.35)] text-white"
+                className="orbi-again w-full py-3 bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500 rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-95 active:scale-95 duration-150 font-black cursor-pointer mb-3 shadow-[0_0_20px_rgba(168,85,247,0.35)] text-white"
               >
-                FORZAR RECONEXIÓN
+                JUGAR OTRA VEZ
               </button>
               <button
                 onClick={handleBackToSelect}
@@ -21232,7 +21270,7 @@ export default function NexusSerpentDemo() {
             </div>
           </div>
         ) : (
-          <div className="absolute inset-0 z-40 bg-red-950/20 backdrop-blur-2xl flex flex-col items-center p-4 sm:p-6 text-center animate-fade-in overflow-y-auto overscroll-contain">
+          <div className="orbi-end absolute inset-0 z-40 bg-red-950/20 backdrop-blur-2xl flex flex-col items-center p-4 sm:p-6 text-center animate-fade-in overflow-y-auto overscroll-contain">
             
             {/* Centered glow spot */}
             <div className="absolute w-[360px] h-[360px] rounded-full bg-red-650/10 blur-[90px] pointer-events-none" />
@@ -21532,9 +21570,9 @@ export default function NexusSerpentDemo() {
 
               <button
                 onClick={() => handleStartPlaying(selectedGuardian)}
-                className="w-full py-3 bg-gradient-to-r from-[#ef4444] to-[#ec4899] rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-95 active:scale-95 duration-150 font-bold cursor-pointer mb-3 shadow-[0_0_15px_rgba(239,68,68,0.35)]"
+                className="orbi-again w-full py-3 bg-gradient-to-r from-[#ef4444] to-[#ec4899] rounded-xl text-xs font-mono tracking-widest uppercase hover:opacity-95 active:scale-95 duration-150 font-bold cursor-pointer mb-3 shadow-[0_0_15px_rgba(239,68,68,0.35)]"
               >
-                FORZAR REINICIO
+                JUGAR OTRA VEZ
               </button>
               <button
                 onClick={handleBackToSelect}

@@ -63,6 +63,8 @@ jobs:
         run: bun run qa:rv16
       - name: Validate RV-17 survival moments and voices
         run: bun run qa:rv17
+      - name: Validate RV-18 phone controls and new universes
+        run: bun run qa:rv18
       - name: Build web application
         run: bun run build
       - name: Upload build artifact

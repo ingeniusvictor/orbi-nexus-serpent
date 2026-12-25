@@ -37,14 +37,14 @@ export function rollOffer(relics: Relics, rng: () => number): EnergyId[] {
     .map(id => ({ id, w: rng() + (relics[id] ? 0 : 0.55) })).sort((a, b) => b.w - a.w);
   return pool.slice(0, 3).map(p => p.id);
 }
-/** En abanico por delante de la cabeza, siempre dentro de la arena y separadas para que haya que elegir. */
-export function placeOffer(ids: readonly EnergyId[], head: Pt & { angle: number }, width: number, height: number, near = 330): OfferItem[] {
+/** En abanico por delante de la cabeza, siempre dentro de la arena y separadas para que haya que elegir. `flat` limita la altura en un teléfono horizontal. */
+export function placeOffer(ids: readonly EnergyId[], head: Pt & { angle: number }, width: number, height: number, near = 330, flat = Infinity): OfferItem[] {
   const m = 150, inside = (v: number, max: number) => Math.max(m, Math.min(max - m, v));
   let best: OfferItem[] = [], score = -1;
   // Primero cerca y de frente; en una esquina se abre el radio hasta que haya espacio para elegir.
   for (const R of [near, near + 100, near + 230]) for (let i = 0; i < 12; i++) {
     const a = head.angle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 6);
-    const items = ids.map((id, k) => ({ id, x: inside(head.x + Math.cos(a + (k - 1) * 0.75) * R, width), y: inside(head.y + Math.sin(a + (k - 1) * 0.75) * R, height) }));
+    const items = ids.map((id, k) => ({ id, x: inside(head.x + Math.cos(a + (k - 1) * 0.75) * R, width), y: inside(head.y + Math.max(-flat, Math.min(flat, Math.sin(a + (k - 1) * 0.75) * R)), height) }));
     let gap = Infinity;
     items.forEach((p, k) => { gap = Math.min(gap, Math.hypot(p.x - head.x, p.y - head.y) - 40); for (const q of items.slice(k + 1)) gap = Math.min(gap, Math.hypot(p.x - q.x, p.y - q.y)); });
     if (gap > near * 0.65) return items;
@@ -53,7 +53,7 @@ export function placeOffer(ids: readonly EnergyId[], head: Pt & { angle: number 
   return best;
 }
 export type Moment = { offered?: boolean; picked?: EnergyId; missed?: boolean; goldenIn?: boolean; caught?: boolean; rain?: boolean };
-export function tickDirector(d: Director, head: Pt & { angle: number }, time: number, dt: number, width: number, height: number, rng: () => number, reach = 330): Moment {
+export function tickDirector(d: Director, head: Pt & { angle: number }, time: number, dt: number, width: number, height: number, rng: () => number, reach = 330, flat = Infinity): Moment {
   const sec = dt / 60, out: Moment = {};
   if (d.offer) {
     d.offer.life -= sec;
@@ -64,7 +64,7 @@ export function tickDirector(d: Director, head: Pt & { angle: number }, time: nu
     } else if (d.offer.life <= 0) { d.offer = null; d.nextOffer = time + 25; out.missed = true; }
   } else if (time >= d.nextOffer) {
     const ids = rollOffer(d.relics, rng);
-    if (ids.length) { d.offer = { items: placeOffer(ids, head, width, height, reach), life: OFFER_LIFE }; out.offered = true; } else d.nextOffer = Infinity;
+    if (ids.length) { d.offer = { items: placeOffer(ids, head, width, height, reach, flat), life: OFFER_LIFE }; out.offered = true; } else d.nextOffer = Infinity;
   }
   if (d.golden) {
     const g = d.golden, away = Math.atan2(g.y - head.y, g.x - head.x), near = Math.hypot(g.x - head.x, g.y - head.y);

@@ -6,6 +6,15 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-18 — Teléfono, base instalable y dos universos (2026-12-25)
+
+- **Añadido:** juego en vertical, palanca flotante, botón «Jugar» de un toque, menú de pausa con sonido, música y vibración, y pantalla completa.
+- **Añadido (Assault, sala 26 en adelante):** universos Penumbra y Espejo. Cada puerta ofrece tres de cinco.
+- **Añadido:** manifiesto, íconos originales y arranque sin conexión. Tipografías incluidas en el juego (OFL).
+- **Corregido (grave):** en vertical no se podía jugar; la partida seguía corriendo al cambiar de app; Vital Flow terminaba a los 1,6 s en teléfono; el Pulso no respondía con el otro pulgar en la palanca.
+- **Canon:** aprobados la historia y el multiverso de RV-15.
+- **Pruebas:** `npm run qa:rv18`. Detalle en `docs/RV18_TELEFONO_Y_PLAY_STORE.md`. **Pendiente:** teléfono real, FPS con GPU, sonido de oído y paquete Android.
+
 ### RV-17 — Voces de las energías, música viva y Supervivencia con decisiones (2026-12-25)
 
 - **Añadido:** una voz sintetizada por energía y música generativa: cada energía reunida suma su nota y el peligro suma percusión. Interruptor propio de música en el menú.

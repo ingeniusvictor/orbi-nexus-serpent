@@ -41,10 +41,20 @@ import { Cards } from './shell/Cards';
 import { plain, say } from './shell/voice';
 import type { PlayMode } from './shell/modes';
 import { Radar } from './shell/Radar';
+import { Atlas } from './shell/Atlas';
+import { Story } from './shell/Story';
+import { noteRecord, parseRecords, RECORDS_KEY, recordText, type RecordMode } from '../gameplay/records';
+import { parseWeekly, WEEKLY_KEY, weeklyFor, type Weekly } from '../gameplay/weekly';
+import { rngFrom } from '../gameplay/daily';
+import { STORY_GAIA, STORY_KEY, STORY_START, WORLD_MEMORIES } from '../gameplay/codex';
+import { seen as seenWorld } from '../gameplay/atlas';
 import { cooldownSeconds } from '../gameplay/cooldown';
 import { DIFFICULTY_KEY, difficultyOf, type DifficultyId } from '../gameplay/difficulty';
 import { CELL, createVital, pathOf, portalNeed, samplePath, steer, stepVital, toWorld, WORLD_IDS, WORLDS, type Vital, type WorldId } from '../gameplay/vital/sim';
 import { Worlds } from '../gameplay/vital/worlds';
+import { advance, ATLAS_KEY, formsOf, FORM_KEY, FORM_NAMES, parseAtlas, shownForm, type GoalId } from '../gameplay/atlas';
+import { complete, createField, createWalk, ECHO_AT, ECHO_KEY, echoReward, FIELD_LAWS, living, parseEcho, patchAt, plant, pointsAt, stepField, stepWalk, unite, worldOfEnergy, wrapInside, type Actor, type Echo } from '../gameplay/worldField';
+import { drawBridges, drawField, drawForm, drawTrail, warmFloor } from '../gameplay/render/worldField';
 import { LESSON_SECONDS, learnedNow, nextLesson, parseLearned, type CoachFacts } from '../gameplay/coach';
 import { selectNearestAssaultTarget, interceptPoint, aimSkill } from '../gameplay/assault/targeting';
 import { calculateResonanceHits } from '../gameplay/assault/resonanceCombat';
@@ -74,8 +84,11 @@ import { CODEX_KEY, emptyCodex, parseCodex, unlockMemory, type Codex } from '../
 import { breakFeast, createFeast, FEAST_WINDOW, feastMultiplier, feed, isPrey, shootable, tickFeast } from '../gameplay/feast';
 import { classifyFormation, createFormationState, FORMATIONS, tickFormation } from '../gameplay/assault/formations';
 import { hatch, updateHatchlings, type Hatchling } from '../gameplay/assault/hatchlings';
+import { BossLive } from './shell/BossLive';
+import { bossIdentity, breathAngles, BREATH_EVERY, BREATH_WARN, gapCenter, LAST_BREATH } from '../gameplay/assault/bossIdentity';
+import { clipSide, drawBossFall, drawSeam } from '../gameplay/render/universe';
 import { createRush, RUSH, tickRush } from '../gameplay/assault/bossRush';
-import { addLantern, choosePortals, inLight, isPortalRoom, LANTERN_POWER, linkPairs, placeHole, pull, reflectFoes, snapHeading, universeActive, UNIVERSES, type Hole, type Lantern, type Pair, type UniverseId } from '../gameplay/multiverse';
+import { addLantern, choosePortals, inLight, isPortalRoom, LANTERN_POWER, linkPairs, placeHole, pull, reflectFoes, snapHeading, universeActive, UNIVERSES, type Hole, type Lantern, type Pair, type UniverseId, doublePortal, isSewn, PORTAL_DOUBLE, SEAM_PRIZE, seamAt, seamDamage, seamLaw, seamMirror, seamSide } from '../gameplay/multiverse';
 import { createRemains, drawFeastHud, drawHole, drawMemoryFilter, drawPixelFoes, drawPreyMark, drawRemains, drawRushWarning, drawStun, updateRemains, type Remains } from '../gameplay/render/effects';
 import { evolutionOf, resolveEvolution, stageCode, type EvolutionMode } from '../gameplay/evolution';
 import { drawNebula, drawNexusFloor, warmScene } from '../gameplay/render/backdrop';
@@ -4254,6 +4267,17 @@ export default function NexusSerpentDemo() {
   const today = dailyFor(dayKey(new Date()));
   const [dailyLog, setDailyLog] = useState(() => parseDailyLog(safeGetLocalStorage(DAILY_KEY)));
   const [pendingDaily, setPendingDaily] = useState<Daily | null>(null);
+  /** RV-21: Ruptura de la semana, dos mundos a la vez en Vital Flow. */
+  const weeklyRef = useRef<Weekly | null>(null);
+  const [pendingWeekly, setPendingWeekly] = useState<Weekly | null>(null);
+  const weeklyLogRef = useRef(parseWeekly(safeGetLocalStorage(WEEKLY_KEY)));
+  const recordsRef = useRef(parseRecords(safeGetLocalStorage(RECORDS_KEY), {
+    nexus_assault: { score: 0, mark: parseCodex(safeGetLocalStorage(CODEX_KEY)).bestRoom }, demo: { score: (() => { try { return JSON.parse(safeGetLocalStorage('orbi_best_demo_run') ?? '{}').score ?? 0; } catch { return 0; } })(), mark: 0 },
+    infinite: { score: Number(safeGetLocalStorage('orbi_best_survival_score')) || 0, mark: Number(safeGetLocalStorage('orbi_best_survival_time')) || 0 }, vital_flow: { score: Number(safeGetLocalStorage('orbi_best_vital_flow_score')) || 0, mark: 0 }
+  }));
+  const [marked, setMarked] = useState({ score: false, mark: false });
+  const [showAtlas, setShowAtlas] = useState(false);
+  const [story, setStory] = useState<null | 'start' | 'gaia'>(null);
   const [dailyResult, setDailyResult] = useState<{ result: DailyResult; best: boolean } | null>(null);
   const seeded = <T,>(tag: string, run: () => T): T => dailyRef.current ? withSeed(`${dailyRef.current.day}:${tag}`, run) : run();
   const finishDaily = (done: boolean) => {
@@ -4291,11 +4315,20 @@ export default function NexusSerpentDemo() {
     saveCodex({ ...c, bestRoom, bestStreak: Math.max(c.bestStreak, world.feast.best), devoured: c.devoured + world.feast.devoured });
     world.feast = { ...world.feast, devoured: 0 };
   };
-  const currentLaw = () => {
-    const core = stateRef.current;
-    return core.gameMode === 'nexus_assault' && core.assaultRun
-      ? universeActive(core.assaultRun.roomIndex, core.assaultRun.universe) : null;
+  /** RV-21: con dos universos la sala tiene una costura y manda la ley del lado donde estás. */
+  const seamNow = () => {
+    const core = stateRef.current, run = core.assaultRun;
+    if (core.gameMode !== 'nexus_assault' || !run?.second || !run.universe || !universeActive(run.roomIndex, run.universe)) return null;
+    return { ...seamAt(ASSAULT_WORLD_WIDTH / 2, ASSAULT_WORLD_HEIGHT / 2, run.roomIndex, core.vitalEnergyWind), one: run.universe, two: run.second };
   };
+  const lawAt = (q: { x: number; y: number }) => {
+    const seam = seamNow(); if (seam) return UNIVERSES[seamLaw(seam, q, seam.one, seam.two)];
+    const core = stateRef.current;
+    return core.gameMode === 'nexus_assault' && core.assaultRun ? universeActive(core.assaultRun.roomIndex, core.assaultRun.universe) : null;
+  };
+  const currentLaw = () => lawAt(stateRef.current.player);
+  /** ¿Rige esta ley en alguna parte de la sala? */
+  const lawPresent = (id: UniverseId): boolean => { const seam = seamNow(); return seam ? seam.one === id || seam.two === id : currentLaw()?.id === id; };
   /** Una caída, su luz y su sonido. No decide daño: solo celebra el resultado. */
   const celebrateFall = (creature: any, color: string, width: number, points: { x: number; y: number }[], devoured: boolean) => {
     if (currentLaw()?.id === 'penumbra') feastWorldRef.current.lanterns = addLantern(feastWorldRef.current.lanterns, creature.x ?? points[0]?.x ?? 0, creature.y ?? points[0]?.y ?? 0);
@@ -4381,7 +4414,21 @@ export default function NexusSerpentDemo() {
   // RV-20: una dificultad para los cuatro modos. El desafío diario siempre se juega en Normal, igual para todos.
   const [difficulty, setDifficulty] = useState<DifficultyId>(() => difficultyOf(safeGetLocalStorage(DIFFICULTY_KEY)).id);
   const levelRef = useRef(difficultyOf('normal'));
-  const gain = (points: number) => Math.round(points * levelRef.current.score);
+  const gain = (points: number) => {
+    const c = stateRef.current, inWorlds = c.gameMode === 'infinite' || c.gameMode === 'demo';
+    return Math.round(points * levelRef.current.score * (inWorlds ? pointsAt(c.field, c.player.x, c.player.y) : seamNow() ? SEAM_PRIZE : 1));
+  };
+  const atlasRef = useRef(parseAtlas(safeGetLocalStorage(ATLAS_KEY)));
+  const [form, setForm] = useState<string | null>(() => safeGetLocalStorage(FORM_KEY) || null);
+  const formRef = useRef(form); formRef.current = form;
+  const pickForm = (id: string | null) => { setForm(id); safeSetLocalStorage(FORM_KEY, id ?? ''); };
+  /** Avance del Atlas: se guarda al tiro y se celebra solo lo que de verdad se cumplió. */
+  const noteWorld = (w: WorldId, g: GoalId, n = 1) => {
+    if (!seenWorld(atlasRef.current, w) && !stateRef.current.found.includes(w)) stateRef.current.found.push(w);
+    const r = advance(atlasRef.current, w, g, n); safeSetLocalStorage(ATLAS_KEY, JSON.stringify(atlasRef.current));
+    if (r.form) { triggerObjectiveCompleted('form_' + Date.now(), `Forma nueva: ${FORM_NAMES[r.form]}`, 'Elígela en el hangar, en cualquier modo'); combatSfx.gold(); }
+    else if (r.goal) triggerObjectiveCompleted('atlas_' + Date.now(), 'Meta del Atlas cumplida', WORLDS[w].name);
+  };
   const pickDifficulty = (id: DifficultyId) => { setDifficulty(id); safeSetLocalStorage(DIFFICULTY_KEY, id); };
   const worldsRef = useRef<Worlds | null>(null);
   const vitalClockRef = useRef(0);
@@ -4913,6 +4960,9 @@ export default function NexusSerpentDemo() {
     timeElapsed: 0,
     threatLevel: 0 as BlackoutThreatLevel,
     vitalNet: null as VitalNet | null,
+    /** RV-21: mundos sueltos de Supervivencia y Red Vital. */
+    field: createField(), walk: createWalk(), echo: null as (Echo & { spawned: boolean; beaten: boolean }) | null, fused: false,
+    found: [] as WorldId[], sewn: false, bossTrail: null as { x: number; y: number }[] | null, bossFall: null as { x: number; y: number; t: number; pts: { x: number; y: number }[]; color: string } | null,
     corruptionZones: [] as CorruptionZone[],
     surgeTimer: 0, // time in seconds/ticks until next event or remaining in active event
     surgeActive: false,
@@ -4989,7 +5039,8 @@ export default function NexusSerpentDemo() {
   useEffect(() => {
     const read = () => {
       const core = stateRef.current, run = core.assaultRun, own = selectedGuardianRef.current.toLowerCase();
-      const sleeping = (core.vitalFlow as any)?.sim?.world === 'retro'; // en Viborita la música vuelve a ser de pocos bits
+      // RV-21: cada mundo trae su música. En la arena cambia al pisarlo; en Vital Flow, al cruzar.
+      const world: WorldId | null = core.gameMode === 'vital_flow' ? (core.vitalFlow as any)?.sim?.world ?? null : core.gameMode === 'infinite' || core.gameMode === 'demo' ? patchAt(core.field, core.player.x, core.player.y)?.world ?? null : null;
       let energies = [own], danger: 0 | 1 | 2 = 0;
       if (core.gameMode === 'nexus_assault' && run) {
         energies = energiesIn([own, ...run.modules.map((m: any) => m.element), ...(run.gaiaSeals ?? [])]);
@@ -5001,7 +5052,7 @@ export default function NexusSerpentDemo() {
         energies = energiesIn([own, ...Object.keys(core.survival.director.relics)]);
         danger = core.survival.activeBlackoutEvent ? 2 : core.survival.antiSerpents.some(q => q.alive) ? 1 : 0;
       }
-      serpentMusic.set({ on: core.gameState === 'PLAYING' && !sleeping && !cinematicActiveRef.current, energies, danger });
+      serpentMusic.set({ on: core.gameState === 'PLAYING' && !cinematicActiveRef.current, energies, danger, world });
     };
     const id = setInterval(read, 500);
     return () => { clearInterval(id); serpentMusic.set({ on: false, energies: [], danger: 0 }); };
@@ -5380,6 +5431,8 @@ export default function NexusSerpentDemo() {
     // Position player in exact middle and initialize segments
     core.player.x = (gameMode === 'demo' || gameMode === 'infinite' || gameMode === 'nexus_assault') ? EXPLORATION_WORLD_WIDTH / 2 : 1425;
     core.player.y = 1425;
+    core.field = createField(); core.walk = createWalk(); core.fused = false; core.found = []; core.sewn = false; core.bossFall = null;
+    const lost = gameMode === 'infinite' ? parseEcho(safeGetLocalStorage(ECHO_KEY)) : null; core.echo = lost && { ...lost, spawned: false, beaten: false };
     core.player.vx = 0;
     core.player.vy = 0;
     core.player.angle = 0;
@@ -5475,7 +5528,7 @@ export default function NexusSerpentDemo() {
       core.survival = undefined as any;
     }
 
-    levelRef.current = difficultyOf(dailyRef.current ? 'normal' : difficulty);
+    levelRef.current = difficultyOf(dailyRef.current || weeklyRef.current ? 'normal' : difficulty);
     setWorldBanner(null);
 
     if (gameMode === 'vital_flow') {
@@ -5512,7 +5565,7 @@ export default function NexusSerpentDemo() {
         },
         head: { x: 0, y: 0 },
         bodyPoints: [] as { x: number; y: number }[],
-        sim: createVital({ cols: initialBounds.width / CELL, rows: initialBounds.height / CELL, left: initialBounds.left, top: initialBounds.top, world: firstWorld(), level: levelRef.current })
+        sim: createVital({ cols: initialBounds.width / CELL, rows: initialBounds.height / CELL, left: initialBounds.left, top: initialBounds.top, ...(weeklyRef.current ? { world: weeklyRef.current.one, blend: weeklyRef.current.two, rng: rngFrom('ruptura-' + weeklyRef.current.week) } : { world: firstWorld() }), level: levelRef.current })
       } as any;
       worldsRef.current ??= new Worlds();
       worldsRef.current.clear();
@@ -5631,7 +5684,9 @@ export default function NexusSerpentDemo() {
       localStorage.removeItem("orbi_best_survival_time");
       localStorage.removeItem("orbi_best_survival_score");
       for (const k of ['time', 'length', 'pickups', 'score', 'evolution']) localStorage.removeItem(`orbi_best_vital_flow_${k}`);
-      for (const k of ['orbi_coach', 'orbi_plays', 'orbi_vf_worlds', 'orbi_vf_start']) localStorage.removeItem(k);
+      for (const k of ['orbi_coach', 'orbi_plays', 'orbi_vf_worlds', 'orbi_vf_start', ATLAS_KEY, FORM_KEY, ECHO_KEY, RECORDS_KEY, WEEKLY_KEY, STORY_KEY]) localStorage.removeItem(k);
+      recordsRef.current = parseRecords('{}'); weeklyLogRef.current = {};
+      atlasRef.current = parseAtlas(null); setForm(null);
       learnedRef.current = [];
       setBestVitalFlowScore(0); setBestVitalFlowTime(0);
       localStorage.removeItem(CODEX_KEY);
@@ -5734,11 +5789,54 @@ export default function NexusSerpentDemo() {
     triggerAudioSign("Corruption forming", "blackout");
   };
 
+  /** RV-21: encender un nodo devuelve su mundo al mapa. */
+  const lightWorld = (n: VitalNode) => {
+    const core = stateRef.current, w = worldOfEnergy(n.id); warmFloor(w); plant(core.field, w, n.x, n.y, { r: 330, tag: n.id }); noteWorld(w, 'light'); rememberWorld(w);
+    core.floatingTexts.push({ id: 'world_' + Math.random(), x: n.x, y: n.y - 150, text: WORLDS[w].name, color: '#ffffff', life: 3, size: 34 }, { id: 'law_' + Math.random(), x: n.x, y: n.y - 114, text: FIELD_LAWS[w], color: '#ffffff', life: 3, size: 20 });
+  };
+  /** Los mundos encendidos juegan a tu favor: te ayudan a ti y golpean solo al Blackout. */
+  const updateNetWorlds = (net: VitalNet, dt: number) => {
+    const core = stateRef.current, f = core.field, p = core.player, sec = dt / 60; if (!f.patches.length) return;
+    for (const o of f.patches) {
+      const n = net.nodes.find(q => q.id === o.tag); if (!n) continue;
+      if (!n.lit && !o.fade) o.fade = 0.001;
+      const want = n.attackedBy && !net.awakened ? 0.12 : 1; o.color += (want - o.color) * Math.min(1, sec * (want < 1 ? 0.35 : 1.6));
+      if (core.fused && o.r < 640) o.r = Math.min(640, o.r + 90 * sec);
+    }
+    if (net.awakened && !core.fused) { core.fused = true; core.floatingTexts.push({ id: 'fuse_' + Math.random(), x: p.x, y: p.y - 120, text: 'LOS NUEVE MUNDOS SON UNO', color: '#ffffff', life: 3.4, size: 34 }); }
+    const me: Actor = { x: p.x, y: p.y, radius: 20, kind: 'player', ref: p }, s = core.sentinel && !core.sentinel.defeated ? core.sentinel : null;
+    const foes: Actor[] = [...core.obstacles.map((o): Actor => ({ x: o.x, y: o.y, radius: o.radius, kind: 'rival', ref: o })), ...core.orbs.filter(o => o.type === 'BLACKOUT').map((o): Actor => ({ x: o.x, y: o.y, radius: o.radius, kind: 'rival', ref: o })), ...(s ? [{ x: s.x, y: s.y, radius: s.radius, kind: 'rival', ref: s, heavy: true } as Actor] : [])];
+    const events = stepField(f, sec, [me, ...foes]);
+    // El agujero negro de un mundo tuyo no te atrapa: solo la corriente y la velocidad te mueven.
+    if (patchAt(f, p.x, p.y)?.world !== 'cosmos') { p.x = me.x; p.y = me.y; } p.x += p.vx * ((me.pace ?? 1) - 1) * dt; p.y += p.vy * ((me.pace ?? 1) - 1) * dt;
+    for (const a of foes) { const o = a.ref as { x: number; y: number }; o.x = a.x; o.y = a.y; }
+    let broken = false;
+    for (const e of events) {
+      if (e.type === 'burst') { triggerBurstSparks(e.x, e.y, WORLDS[e.world].color, 'SOLAR_SPARK', 6); continue; }
+      if (e.type !== 'hit' || e.actor.kind === 'player') continue;
+      if (e.actor.ref === s && s) {
+        if (s.phase === 'shielded') { if (s.shield > 1) s.shield = Math.max(1, s.shield - e.amount * 0.8); }
+        else if (s.phase === 'vulnerable' || s.phase === 'enraged') { s.health = Math.max(0, s.health - e.amount * 1.1 / levelRef.current.foeHealth); if (s.health <= 0 && !broken) { broken = true; defeatSentinel(); } }
+        continue;
+      }
+      const o = e.actor.ref as { worn?: number; gone?: boolean; x: number; y: number; type?: string }; o.worn = (o.worn ?? 0) + e.amount;
+      if (o.worn > 24 && !o.gone) { o.gone = true; p.score += gain(40); triggerBurstSparks(o.x, o.y, '#ffffff', 'SOLAR_SPARK', 10); if (o.type) Object.assign(o, { type: 'SOLAR', energyValue: 8, scoreValue: 25, gone: false, worn: 0 }); }
+    }
+    if (core.obstacles.some(o => (o as { gone?: boolean }).gone)) core.obstacles = core.obstacles.filter(o => !(o as { gone?: boolean }).gone);
+    // Puente: pasar de un mundo a otro sin dejar que se enfríe el rastro los funde y los protege.
+    const joined = core.fused ? null : stepWalk(f, core.walk, p, sec); if (!joined) return;
+    for (const q of [joined.a, joined.b]) { const n = net.nodes.find(z => z.id === q.tag), zone = n?.attackedBy ? core.corruptionZones.find(z => z.id === n.attackedBy) : undefined; if (zone) zone.purifiedAmount = zone.requiredPurification; if (n) n.flash = 1; }
+    p.score += gain(400); p.energy = Math.min(220, p.energy + 12); combatSfx.join(joined.b.tag ?? 'foton'); haptics.join();
+    core.floatingTexts.push({ id: 'bridge_' + Math.random(), x: p.x, y: p.y + 74, text: `${WORLDS[joined.a.world].name} + ${WORLDS[joined.b.world].name}`, color: '#ffffff', life: 2.4, size: 26 }, { id: 'bridge2_' + Math.random(), x: p.x, y: p.y + 104, text: `+${gain(400)}: sus reglas se mezclan`, color: '#ffe04d', life: 2.4, size: 18 });
+  };
+
   /** RV-16: nodos, corrientes y regalos de la Red Vital. */
   const updateRedVitalNetwork = (dt: number) => {
     const core = stateRef.current, net = core.vitalNet, p = core.player;
     if (!net || core.gameMode !== 'demo') return;
     const fresh = tickNet(net, p, p.segments, dt);
+    if (fresh) lightWorld(fresh);
+    updateNetWorlds(net, dt);
     if (hasGift(net, 'hydro') && p.energy < 100) p.energy = Math.min(100, p.energy + dt / 90);
     if (hasGift(net, 'magne')) {
       for (const o of core.orbs) {
@@ -7274,7 +7372,7 @@ export default function NexusSerpentDemo() {
     }
   };
 
-  function spawnSurvivalAntiSerpent(options?: { isAlpha?: boolean; isMinor?: boolean }) {
+  function spawnSurvivalAntiSerpent(options?: { isAlpha?: boolean; isMinor?: boolean; echo?: Echo }) {
     const core = stateRef.current;
     const survival = core.survival;
     if (!survival) return;
@@ -7290,7 +7388,10 @@ export default function NexusSerpentDemo() {
     if (survival.activeBlackoutEvent?.type === "eclipse_field") {
       antiEnergy = "anti_foton";
     }
+    const echo = options?.echo, own = `anti_${echo?.guardian.toLowerCase()}` as AntiEnergyId;
+    if (echo && ORBI_ANTI_ENERGY_REGISTRY[own]) antiEnergy = own;
     const registry = ORBI_ANTI_ENERGY_REGISTRY[antiEnergy];
+    warmFloor(worldOfEnergy(antiEnergy));
 
     const spawn = getSafeSurvivalAntiSerpentSpawnPosition();
 
@@ -7302,6 +7403,7 @@ export default function NexusSerpentDemo() {
     } else if (isMinor) {
       lengthLevel = 1;
     }
+    if (echo) lengthLevel = Math.min(8, Math.max(2, echo.stage));
 
     const diffProfile = getSurvivalDifficultyProfile(timeAlive);
     let baseHp = (60 + lengthLevel * 25) * diffProfile.enemyHpMultiplier;
@@ -7344,7 +7446,8 @@ export default function NexusSerpentDemo() {
       radius: (18 + lengthLevel * 2) * (isAlpha ? 1.25 : 1),
       alive: true,
       combatProfile: createAntiCombatProfile(antiEnergy),
-      isAlpha: isAlpha
+      isAlpha: isAlpha,
+      echo: Boolean(echo)
     };
 
     if (isAlpha) {
@@ -7353,7 +7456,10 @@ export default function NexusSerpentDemo() {
 
     survival.antiSerpents.push(serpent);
 
-    if (isAlpha) {
+    if (echo) {
+      showSurvivalBanner('TU OTRO YO', `La serpiente con la que perdiste. Vencerla te devuelve ${echoReward(echo).toLocaleString('es-CL')} puntos`);
+      combatSfx.awaken();
+    } else if (isAlpha) {
       showSurvivalBanner(
         "ALFA DETECTADA",
         `Cazador supremo ${registry.label} ha entrado en la arena`
@@ -8123,7 +8229,7 @@ export default function NexusSerpentDemo() {
       const ry = dy / dist;
       
       const speedMultiplier = 1.1;
-      const moveAmount = serpent.speed * levelRef.current.foeSpeed * speedMultiplier * (1 / 60) * dt;
+      const moveAmount = (serpent.pace ?? 1) * serpent.speed * levelRef.current.foeSpeed * speedMultiplier * (1 / 60) * dt;
       serpent.x += rx * moveAmount;
       serpent.y += ry * moveAmount;
       serpent.angle = Math.atan2(ry, rx);
@@ -8144,7 +8250,7 @@ export default function NexusSerpentDemo() {
       const my = ty * 0.8 + ry * pullForce;
       const mDist = Math.hypot(mx, my) || 1;
       
-      const moveAmount = serpent.speed * levelRef.current.foeSpeed * (1 / 60) * dt;
+      const moveAmount = (serpent.pace ?? 1) * serpent.speed * levelRef.current.foeSpeed * (1 / 60) * dt;
       serpent.x += (mx / mDist) * moveAmount;
       serpent.y += (my / mDist) * moveAmount;
       serpent.angle = Math.atan2(my, mx);
@@ -8167,7 +8273,7 @@ export default function NexusSerpentDemo() {
         const finalAngle = baseAngle + wiggle;
         
         serpent.angle = finalAngle;
-        const moveAmount = serpent.speed * levelRef.current.foeSpeed * (1 / 60) * dt;
+        const moveAmount = (serpent.pace ?? 1) * serpent.speed * levelRef.current.foeSpeed * (1 / 60) * dt;
         serpent.x += Math.cos(finalAngle) * moveAmount;
         serpent.y += Math.sin(finalAngle) * moveAmount;
       }
@@ -8423,6 +8529,11 @@ export default function NexusSerpentDemo() {
     // 6. Check if serpent is defeated
     if (serpent.hp <= 0 && serpent.alive) {
       serpent.alive = false;
+      plantWorld(worldOfEnergy(serpent.antiEnergy), serpent.x, serpent.y, serpent.lastHitByTailTime === survival.elapsedTime ? 245 : 205);
+      if (serpent.echo && core.echo) {
+        const back = echoReward(core.echo); core.echo.beaten = true; safeSetLocalStorage(ECHO_KEY, ''); p.score += back; p.energy = Math.max(p.energy, Math.min(SURVIVAL_ENERGY_MAX, p.energy + 35));
+        combatSfx.gold(); showSurvivalBanner('RECUPERASTE TU LUZ', `${back.toLocaleString('es-CL')} puntos vuelven contigo`);
+      }
       survival.antiSerpentsDefeated = (survival.antiSerpentsDefeated ?? 0) + 1;
       if (serpent.isAlpha) survival.alphasDefeated = (survival.alphasDefeated ?? 0) + 1;
       const blast = relicLevel(survival.director, 'aton');
@@ -8583,6 +8694,7 @@ export default function NexusSerpentDemo() {
         const q = toWorld(v, e.x, e.y), stage = getVitalFlowEvolutionStage(v.eaten), points = e.points * stage;
         p.score += gain(points);
         combatSfx.pixel(((v.eatenHere - 1) % 4) + 1); haptics.bite();
+        noteWorld(v.world, 'eat');
         triggerBurstSparks(q.x, q.y, e.rare ? '#ffffff' : color, e.rare ? 'NEXUS_SPARK' : 'SOLAR_SPARK', e.rare ? 22 : 13);
         say3(q.x, q.y - 16, `+${gain(points)}${v.world === 'anime' && e.chain > 1 ? `  ×${Math.min(5, e.chain)}` : ''}`, '#ffffff', 20 + Math.min(10, (e.chain - 1) * 2));
         if (stage > stageBefore) { triggerAudioSign('Fase evolutiva alcanzada', 'evolve'); triggerBurstSparks(p.x, p.y, rgbCss(energyMaterial(core.activeGuardian).rim), 'SOLAR_SPARK', 26); say3(p.x, p.y - 44, `E${stage}`, '#ffe04d', 30, 1.8); recoverMemory(stage); }
@@ -8749,7 +8861,7 @@ export default function NexusSerpentDemo() {
   const getSurvivalDeathCause = (lastDamageReason?: string): string => {
     const causes: Record<string, string> = {
       'ENTROPÍA': 'Colapso por entropía', entropy_field: 'Campo de entropía', entropy_burst: 'Mina de entropía',
-      dark_lance: 'Lanza oscura', stasis_glob: 'Estasis', CHOQUE: 'Choque con un rival mayor'
+      dark_lance: 'Lanza oscura', stasis_glob: 'Estasis', CHOQUE: 'Choque con un rival mayor', MUNDO: 'Un mundo suelto te alcanzó', AGUJERO: 'Te tragó el agujero negro'
     };
     return causes[lastDamageReason ?? ''] ?? lastDamageReason ?? 'El Blackout te alcanzó';
   };
@@ -8769,6 +8881,7 @@ export default function NexusSerpentDemo() {
     const finalAlphas = survival.alphasDefeated ?? 0;
     const finalThreat = getSurvivalDifficultyProfile(finalTime).tier;
 
+    safeSetLocalStorage(ECHO_KEY, JSON.stringify({ guardian: core.activeGuardian, stage: evolutionOf(core).stage, score: Math.round(finalScore), time: Math.round(finalTime), form: shownForm(atlasRef.current, formRef.current, 0) }));
     const prevBestTimeStr = safeGetLocalStorage('orbi_best_survival_time');
     const prevBestTime = prevBestTimeStr ? parseFloat(prevBestTimeStr) : 0;
     if (finalTime > prevBestTime) {
@@ -8947,8 +9060,16 @@ export default function NexusSerpentDemo() {
     // RV-14: mismo motor de criaturas que Assault, con la energía invertida como grieta.
     ctx.shadowBlur = 0;
     const k = serpent.isAlpha ? 1.35 : 1;
-    const W = radius * ANTI_FORM.width * k;
-    drawSerpent(ctx, {
+    const W = radius * ANTI_FORM.width * k, me = serpent.echo ? stateRef.current.echo : null;
+    if (me) {
+      // La misma serpiente que perdiste, apagada: tu energía y tu forma en penumbra, con un pulso dorado.
+      const own = energyMaterial(me.guardian), dim = (c: readonly [number, number, number], z: number): [number, number, number] => [c[0] * z + 8, c[1] * z + 6, c[2] * z + 16], t = stateRef.current.vitalEnergyWind;
+      const dark = { ...own, id: 'eco-' + own.id, body: dim(own.body, 0.34), accent: dim(own.accent, 0.42), deep: dim(own.deep, 0.5), rim: own.rim }, pts = [{ x: serpent.x, y: serpent.y }, ...serpent.segments.slice(1)];
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(255,214,90,${0.16 + Math.sin(t * 4) * 0.07})`; ctx.lineWidth = W * 3.2; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke(); ctx.restore();
+      if (!(me.form && drawForm(ctx, me.form as WorldId, { points: pts, angle: serpent.angle ?? 0, halfWidth: W, material: dark, stage: me.stage, cores: [], time: t, low: stateRef.current.lowEffectsMode === true }))) {
+        const a = serpentAnatomy(Math.min(9, me.stage)); drawSerpent(ctx, { points: pts, angle: serpent.angle ?? 0, material: dark, head: a.tier === 3 ? 'gaia' : a.tier === 2 ? 'guardian' : a.tier === 1 ? 'young' : 'baby', halfWidth: W, headLength: W * 5.4, fins: a.fins, strands: a.strands, glow: 0.8, tail: a.tail, time: t, low: stateRef.current.lowEffectsMode === true });
+      }
+    } else drawSerpent(ctx, {
       points: [{ x: serpent.x, y: serpent.y }, ...serpent.segments.slice(1)], angle: serpent.angle ?? 0,
       material: blackoutMaterial(baseColor, serpent.isAlpha ? '#ffd23d' : '#ff2d3d'),
       head: serpent.isAlpha ? 'boss' : ANTI_FORM.head, halfWidth: W, headLength: W * ANTI_FORM.headLength,
@@ -9175,6 +9296,52 @@ export default function NexusSerpentDemo() {
     }
   };
 
+  /** Un mundo cae en la arena y se queda con su regla. */
+  const plantWorld = (w: WorldId, x: number, y: number, r: number) => {
+    const core = stateRef.current, room = r * 0.75;
+    const q = { x: Math.max(room, Math.min(core.arenaWidth - room, x)), y: Math.max(room, Math.min(core.arenaSize - room, y)) };
+    warmFloor(w); plant(core.field, w, q.x, q.y, { r }); noteWorld(w, 'plant'); rememberWorld(w);
+    core.floatingTexts.push({ id: 'world_' + Math.random(), x: q.x, y: q.y - 24, text: WORLDS[w].name, color: '#ffffff', life: 2.6, size: 30 }, { id: 'law_' + Math.random(), x: q.x, y: q.y + 14, text: FIELD_LAWS[w], color: '#ffffff', life: 2.6, size: 19 });
+    if (!complete(core.field)) return;
+    // Los nueve en la arena: se funden, y la ola se lleva a todos los rivales.
+    unite(core.field); atlasRef.current.unions++; safeSetLocalStorage(ATLAS_KEY, JSON.stringify(atlasRef.current));
+    const p = core.player; p.score += gain(5000); p.energy = Math.max(p.energy, SURVIVAL_ENERGY_MAX);
+    for (const o of core.survival.antiSerpents) if (o.alive) o.hp -= o.isAlpha ? o.maxHp * 0.6 : o.maxHp * 2;
+    core.survival.antiProjectiles = []; core.camera.shakeTime = 36; core.camera.shakeIntensity = 9; combatSfx.awaken(); haptics.crash();
+    triggerBurstSparks(p.x, p.y, '#ffffff', 'EVOLUTION_EXPLOSION', 46);
+    showSurvivalBanner('LOS NUEVE MUNDOS SE UNEN', 'La ola barre la arena: 5.000 puntos');
+  };
+  /** Los mundos actúan sobre todos: sobre ti, sobre tus rivales y sobre los disparos. */
+  const updateSurvivalWorlds = (dt: number) => {
+    const core = stateRef.current, survival = core.survival, p = core.player, f = core.field, sec = dt / 60; if (!survival) return;
+    if (core.echo && !core.echo.spawned && survival.elapsedTime > ECHO_AT) { core.echo.spawned = true; spawnSurvivalAntiSerpent({ echo: core.echo }); }
+    if (!f.patches.length) { for (const q of survival.antiSerpents) q.pace = 1; return; }
+    const me: Actor = { x: p.x, y: p.y, radius: 20, kind: 'player', ref: p }, foes = survival.antiSerpents.filter(q => q.alive).map((q): Actor => ({ x: q.x, y: q.y, radius: q.radius, kind: 'rival', ref: q, heavy: q.isAlpha }));
+    const events = stepField(f, sec, [me, ...foes], survival.antiProjectiles);
+    p.x = me.x + p.vx * ((me.pace ?? 1) - 1) * dt; p.y = me.y + p.vy * ((me.pace ?? 1) - 1) * dt;
+    for (const a of foes) {
+      const q = a.ref as SurvivalAntiSerpent; q.x = a.x; q.y = a.y; q.pace = a.pace;
+      // Viborita: el rival que entra no encuentra la salida durante unos segundos.
+      q.trapWait = Math.max(0, (q.trapWait ?? 0) - sec);
+      const home = patchAt(f, q.x, q.y); if (home?.world === 'retro' && !q.trap && !q.trapWait && !q.isAlpha) q.trap = { id: home.id, left: 7 };
+      if (q.trap) {
+        const cage = f.patches.find(o => o.id === q.trap!.id && !o.fade); q.trap.left -= sec;
+        if (!cage || q.trap.left <= 0) { q.trap = undefined; q.trapWait = 5; }
+        else { const jump = wrapInside(cage, q); if (jump) { q.x += jump.dx; q.y += jump.dy; for (const g of q.segments) { g.x += jump.dx; g.y += jump.dy; } } }
+      }
+    }
+    for (const e of events) {
+      if (e.type === 'burst') { triggerBurstSparks(e.x, e.y, WORLDS[e.world].color, 'SOLAR_SPARK', 8); continue; }
+      if (e.type === 'shatter') { triggerBurstSparks(e.x, e.y, '#8df4ff', 'NEXUS_SPARK', 7); continue; }
+      if (e.actor.kind === 'player') {
+        if (e.amount < 1) { p.energy = Math.max(0, p.energy - e.amount * levelRef.current.taken); survival.lastDamageReason = 'AGUJERO'; } else damagePlayerSurvival(e.amount, 'MUNDO');
+        continue;
+      }
+      const q = e.actor.ref as SurvivalAntiSerpent, hurt = e.amount / levelRef.current.foeHealth; q.hp -= hurt;
+      if (hurt > 10) core.floatingTexts.push({ id: 'fh_' + Math.random(), x: q.x, y: q.y - 30, text: `-${Math.round(hurt)}`, color: WORLDS[e.world].color, life: 1.2, size: 20 });
+    }
+  };
+
   const updateSurvivalMode = (dt: number) => {
     feastWorldRef.current.feast = tickFeast(feastWorldRef.current.feast, dt);
     const core = stateRef.current;
@@ -9201,6 +9368,7 @@ export default function NexusSerpentDemo() {
     maybeSpawnSurvivalAntiSerpent(dt);
     updateSurvivalAntiSerpents(dt);
     updateSurvivalProjectiles(dt);
+    updateSurvivalWorlds(dt);
     updateSurvivalHazards(dt);
     updateSurvivalBlackoutEvents(dt);
 
@@ -9980,6 +10148,8 @@ export default function NexusSerpentDemo() {
     if (enemy.isBoss && enemy.rush?.phase === 'stunned') finalDamage *= 1.5;
     if (context?.source === 'projectile') finalDamage *= FORMATIONS[world.formation.active].damage;
     if (dailyRef.current) finalDamage *= context?.source === 'projectile' ? dailyRef.current.rule.shot : context?.source === 'resonance_loop' ? dailyRef.current.rule.loop : 1;
+    const seam = seamNow();
+    if (seam) finalDamage *= seamDamage(seam, stateRef.current.player, stateRef.current.sewn, enemy, Boolean(enemy.isBoss));
     finalDamage /= levelRef.current.foeHealth;
     let finalDamageInt = Math.round(finalDamage);
     // Último aliento: medio golpe mortal de disparo deja una presa que se puede devorar.
@@ -11081,6 +11251,7 @@ export default function NexusSerpentDemo() {
       }
     }
     if (enemy.isBoss) {
+      core.bossTrail = (blackoutChainsRef.current.get(enemy.id)?.chain?.points ?? []).map(q => ({ x: q.x, y: q.y }));
       completeNexusAssaultBossRoom(enemy);
       return;
     }
@@ -11840,6 +12011,14 @@ export default function NexusSerpentDemo() {
           return r;
         }
       }));
+      // El tercer portal cose dos universos: el doble de leyes, de regalos y de puntos.
+      const [one, two] = doublePortal(run.universe, portals.slice(0, 2).map(u => u.id!.slice(7) as UniverseId), Math.random);
+      for (const u of portals) { const single = u.apply; u.apply = r => { r.second = undefined; return single(r); }; }
+      portals[2] = {
+        id: `portal_${PORTAL_DOUBLE}${one}_${two}`, title: 'COSTURA', rarity: 'legendary' as UpgradeRarity,
+        description: `${UNIVERSES[one].name} y ${UNIVERSES[two].name} a la vez. Con tu cuerpo en ambos haces 50 % más de daño. Los puntos valen doble.`,
+        apply: r => { r.universe = one; r.second = two; const seen = codexRef.current.universes; saveCodex({ ...codexRef.current, universes: [...new Set([...seen, one, two])] }); atlasRef.current.doubles++; safeSetLocalStorage(ATLAS_KEY, JSON.stringify(atlasRef.current)); return r; }
+      };
       run.upgradesAvailable = portals;
       setUpgradesList(portals);
       return;
@@ -12514,15 +12693,13 @@ export default function NexusSerpentDemo() {
     if (!core.assaultRun) return;
 
     core.assaultRun.bossIntroActive = true;
-    core.assaultRun.bossIntroTimer = 1.4 * 60; // 1.4s at 60fps
+    core.assaultRun.bossIntroTimer = 2 * 60; // dos segundos para leer su nombre
 
     core.camera.shakeTime = 12;
     core.camera.shakeIntensity = 6;
 
-    showAssaultBanner(
-      `BOSS CHAMBER ${String(core.assaultRun.roomIndex).padStart(2, "0")}`,
-      boss.name
-    );
+    // El nombre y la frase los muestra la entrada del jefe (BossLive).
+    combatSfx.bossAim(); haptics.crash();
 
     triggerAudioSign('Alerta de proximidad', 'blackout');
   };
@@ -12601,6 +12778,9 @@ export default function NexusSerpentDemo() {
       showTemporaryMessage('GAIA · DESAFÍO SUPERADO · CONVERGENCIA EN LA SIGUIENTE SALA');
     }
 
+    // Caída lenta: el mundo se detiene, la luz sale por su cuerpo y recién entonces llega la recompensa.
+    core.bossFall = { x: boss.x, y: boss.y, t: 0, color: bossIdentity(boss.type, core.assaultRun.roomIndex).color, pts: core.bossTrail ?? [{ x: boss.x, y: boss.y }] };
+    feastWorldRef.current.hitStop = Math.max(feastWorldRef.current.hitStop, 26); core.assaultRun.projectiles = core.assaultRun.projectiles.filter((q: any) => !q.isEnemy); core.camera.shakeTime = 50; core.camera.shakeIntensity = 10; haptics.crash(); combatSfx.awaken();
     triggerBurstSparks(boss.x, boss.y, boss.color, 'EVOLUTION_EXPLOSION', 35);
     triggerAudioSign('Red Vital Estabilizada', 'evolve');
 
@@ -12608,7 +12788,7 @@ export default function NexusSerpentDemo() {
       id: Math.random().toString(),
       x: boss.x,
       y: boss.y - 45,
-      text: `¡JEFE DESTRUIDO! EVALUACIÓN: ${grade}`,
+      text: `¡CAYÓ! NOTA ${grade}`,
       color: grade === 'S' ? '#fbbf24' : (grade === 'A' ? '#c084fc' : '#38bdf8'),
       life: 3.5,
       size: 18
@@ -12616,7 +12796,7 @@ export default function NexusSerpentDemo() {
 
     setTimeout(() => {
       enterAssaultUpgradeSelection("boss defeated transition");
-    }, 1200);
+    }, 1900);
   };
 
   const updateNexusAssaultBoss = (boss: any, dt: number) => {
@@ -12649,7 +12829,7 @@ export default function NexusSerpentDemo() {
         id: Math.random().toString(),
         x: boss.x,
         y: boss.y - 65,
-        text: "⚠️ ADVERTENCIA: CRIMSON OVERDRIVE FASE 2 ⚠️",
+        text: '¡SEGUNDA FASE!',
         color: '#ff003c',
         life: 3.5,
         size: 22
@@ -12659,7 +12839,7 @@ export default function NexusSerpentDemo() {
         id: Math.random().toString(),
         x: boss.x,
         y: boss.y - 35,
-        text: "¡VELOCIDAD Y PODER AUMENTADOS AL 140%!",
+        text: 'Más rápido y más fuerte',
         color: '#ff9900',
         life: 3.0,
         size: 14
@@ -12670,6 +12850,24 @@ export default function NexusSerpentDemo() {
       core.camera.shakeIntensity = 8.5;
     }
 
+    // RV-21: último aliento. Barre los disparos, lanza anillos con un hueco avisado y deja de embestir.
+    if (boss.phase === 2 && hpPercent <= LAST_BREATH) {
+      boss.phase = 3; boss.invulnTimer = 0.8; boss.breath = BREATH_WARN + 0.4; boss.gap = Math.floor(Math.random() * 20); boss.rush = undefined;
+      core.assaultRun.projectiles = core.assaultRun.projectiles.filter((q: any) => !q.isEnemy);
+      core.floatingTexts.push({ id: 'breath_' + Math.random(), x: boss.x, y: boss.y - 65, text: '¡ÚLTIMO ALIENTO!', color: '#ffe04d', life: 2.4, size: 28 });
+      triggerBurstSparks(boss.x, boss.y, '#ffffff', 'EVOLUTION_EXPLOSION', 30); core.camera.shakeTime = 25; core.camera.shakeIntensity = 8; combatSfx.bossRush();
+    }
+    if (boss.phase === 3) {
+      boss.breath -= dt / 60;
+      if (boss.breath <= 0) {
+        for (const a of breathAngles(boss.gap)) core.assaultRun.projectiles.push({ id: 'boss_breath_' + Math.random(), x: boss.x, y: boss.y, vx: Math.cos(a) * 3.3 * diff.projectileSpeedMultiplier, vy: Math.sin(a) * 3.3 * diff.projectileSpeedMultiplier, radius: 7, damage: 13, color: '#ffb13d', isEnemy: true, type: 'ENEMY_SPIT' });
+        boss.gap = (boss.gap + 4 + Math.floor(Math.random() * 12)) % 20; boss.breath = BREATH_EVERY; combatSfx.bossRush(); triggerBurstSparks(boss.x, boss.y, '#ffb13d', 'ABILITY_PULSE', 10);
+      }
+      boss.vx = boss.vx * 0.9; boss.vy = boss.vy * 0.9; boss.x += (core.player.x - boss.x) * 0.004 * dt; boss.y += (core.player.y - boss.y) * 0.004 * dt;
+      if (Math.hypot(core.player.x - boss.x, core.player.y - boss.y) < boss.radius + getAssaultHeadHitRadius() && !(boss.contactDamageCooldown > 0)) { boss.contactDamageCooldown = 0.8; hurtAssaultPlayer(boss.damage, 'head'); }
+      boss.contactDamageCooldown = Math.max(0, (boss.contactDamageCooldown ?? 0) - dt / 60);
+      return;
+    }
     boss.attackTimer = (boss.attackTimer ?? 0) + (1 / 60) * dt;
     boss.patternTimer = (boss.patternTimer ?? 0) + (1 / 60) * dt;
     if (boss.contactDamageCooldown > 0) {
@@ -12927,8 +13125,8 @@ export default function NexusSerpentDemo() {
     }
     if (shouldUseSerpentBossSilhouette(core.assaultRun?.roomIndex ?? 0) || core.assaultRun?.universe) {
       const bossColor = boss.type === 'blackout_elite_core' ? '#ff3d5a' : boss.type === 'crimson_pulsar_core' ? '#ff7a2f' : '#b45cff';
-      drawBlackoutCreature(ctx, boss, blackoutMaterial(bossColor, boss.phase === 2 ? '#fff07a' : '#ff2d3d'),
-        boss.phase === 2 ? BOSS_FORM_ENRAGED : BOSS_FORM);
+      drawBlackoutCreature(ctx, boss, blackoutMaterial(bossColor, boss.phase >= 2 ? '#fff07a' : '#ff2d3d'),
+        boss.phase >= 2 ? BOSS_FORM_ENRAGED : BOSS_FORM);
       if (boss.rush?.phase === 'stunned') drawStun(ctx, boss.x, boss.y, boss.radius, core.vitalEnergyWind);
       // Preserve invulnerability and status effect indicators from the existing boss renderer.
       ctx.save();
@@ -12953,7 +13151,7 @@ export default function NexusSerpentDemo() {
     }
     
     // Crimson Overdrive Phase 2 (QA Checkpoint 7.2)
-    const isOverdrive = boss.phase === 2;
+    const isOverdrive = boss.phase >= 2;
     const rMultiplier = isOverdrive ? 1.4 : 1.0;
     const r = boss.radius * rMultiplier;
     
@@ -13021,7 +13219,7 @@ export default function NexusSerpentDemo() {
     } else if (boss.type === "crimson_pulsar_core") {
       const activeRadius = r * (1.0 + Math.sin(core.vitalEnergyWind * 4.0) * 0.15);
 
-      if (boss.phase === 2 && boss.pulsarRadius !== undefined) {
+      if (boss.phase >= 2 && boss.pulsarRadius !== undefined) {
         ctx.restore();
         ctx.save();
         ctx.strokeStyle = 'rgba(220, 38, 38, 0.45)';
@@ -13634,9 +13832,9 @@ export default function NexusSerpentDemo() {
       }
     } else if (world.trail.length) { world.trail = []; world.echoHits.clear(); }
     // RV-18: cada sala empieza con su propia luz y sus propios reflejos.
-    if (world.lawRoom !== run.roomIndex) { world.lawRoom = run.roomIndex; world.lanterns = []; world.pairs = []; }
+    if (world.lawRoom !== run.roomIndex) { world.lawRoom = run.roomIndex; core.bossFall = null; world.lanterns = []; world.pairs = []; }
     for (const l of world.lanterns) l.age += dt;
-    if (law?.id === 'espejo' && run.run?.status === 'combat') {
+    if (lawPresent('espejo') && run.run?.status === 'combat') {
       const mirrored = reflectFoes(run.enemies as any[], ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT);
       if (mirrored.pairs.length) { run.enemies = mirrored.foes as any; world.pairs.push(...mirrored.pairs); }
       const linked = linkPairs(world.pairs);
@@ -13646,11 +13844,30 @@ export default function NexusSerpentDemo() {
         applyAssaultDamageToEnemy(twin, 9999, { source: 'mirror' });
       }
     }
-    if (law?.id === 'singularidad') {
+    const seam = seamNow();
+    if (seam) {
+      const was = core.sewn; core.sewn = isSewn(seam, p, p.segments);
+      if (core.sewn && !was && run.run?.status === 'combat') { combatSfx.join('aero'); core.floatingTexts.push({ id: 'sewn_' + Math.random(), x: p.x, y: p.y - 60, text: 'EN DOS UNIVERSOS: DAÑO +50 %', color: '#ffe04d', life: 1.3, size: 20 }); }
+      // El jefe huye al otro universo cuando lo tienes de tu lado.
+      const boss = (run.enemies as any[]).find(e => e.isBoss && e.health > 0);
+      if (boss && !run.bossIntroActive && (boss.rush?.phase ?? 'idle') === 'idle') {
+        boss.fleeT = seamSide(seam, boss) * seamSide(seam, p) > 0 ? (boss.fleeT ?? 0) + dt / 60 : 0;
+        if (boss.fleeT > 6) {
+          const m = seamMirror(seam, boss), gap = seamSide(seam, m) >= 0 ? 190 : -190, d = Math.abs(seamSide(seam, m)) < 190 ? gap - seamSide(seam, m) : 0, wall = boss.radius + 60; boss.fleeT = 0;
+          const q = constrainPointToRoom(m.x - Math.sin(seam.a) * d, m.y + Math.cos(seam.a) * d, 'WIDE_RECTANGLE', 720 - boss.radius);
+          triggerBurstSparks(boss.x, boss.y, boss.color, 'EVOLUTION_EXPLOSION', 18); boss.x = Math.max(wall, Math.min(ASSAULT_WORLD_WIDTH - wall, q.x)); boss.y = Math.max(wall, Math.min(ASSAULT_WORLD_HEIGHT - wall, q.y)); boss.homeX = boss.x; boss.homeY = boss.y; blackoutChainsRef.current.delete(boss.id);
+          triggerBurstSparks(boss.x, boss.y, '#ffffff', 'EVOLUTION_EXPLOSION', 18); combatSfx.offer(); core.floatingTexts.push({ id: 'flee_' + Math.random(), x: boss.x, y: boss.y - boss.radius - 40, text: 'HUYÓ AL OTRO UNIVERSO', color: '#ffffff', life: 1.8, size: 22 });
+        }
+      }
+    } else core.sewn = false;
+    if (core.bossFall && (core.bossFall.t += dt / 110) >= 1) core.bossFall = null;
+    if (lawPresent('singularidad')) {
       if (!world.hole || world.hole.room !== run.roomIndex) world.hole = { ...placeHole(p, ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT), room: run.roomIndex };
       const hole = world.hole;
+      if (seam) { const d = (seam.one === 'singularidad' ? 1 : -1) * 390; hole.x = seam.x - Math.sin(seam.a) * d; hole.y = seam.y + Math.cos(seam.a) * d; }
       world.holeBite = Math.max(0, world.holeBite - dt);
-      const own = pull(hole, p.x, p.y, 3.1);
+      const here = (q: { x: number; y: number }) => !seam || lawAt(q)?.id === 'singularidad';
+      const own = here(p) ? pull(hole, p.x, p.y, 3.1) : { x: 0, y: 0, inside: false };
       p.x += own.x * dt; p.y += own.y * dt;
       if (own.inside && world.holeBite <= 0) {
         world.holeBite = 50;
@@ -13660,7 +13877,7 @@ export default function NexusSerpentDemo() {
         p.vx = Math.cos(a) * 16; p.vy = Math.sin(a) * 16; p.angle = p.targetAngle = a;
       }
       for (const e of run.enemies as any[]) {
-        if (e.isBoss || !(e.health > 0) || e.archetype === 'rest_beacon' || e.spawnPortalTimer > 0) continue;
+        if (e.isBoss || !(e.health > 0) || e.archetype === 'rest_beacon' || e.spawnPortalTimer > 0 || !here(e)) continue;
         const f = pull(hole, e.x, e.y, 2.5);
         e.x += f.x * dt; e.y += f.y * dt;
         if (f.inside) applyAssaultDamageToEnemy(e, 9999, { source: 'singularity' });
@@ -13676,6 +13893,7 @@ export default function NexusSerpentDemo() {
     world.remains = updateRemains(world.remains, step, { x: core.player.x, y: core.player.y });
     world.pop = Math.max(0, world.pop - 0.08 * step);
     world.chomp = Math.max(0, world.chomp - 0.09 * step);
+    const seam = seamNow(); if (seam) drawSeam(ctx, seam, UNIVERSES[seam.one].color, UNIVERSES[seam.two].color, core.sewn, time, low);
     if (world.hole) drawHole(ctx, world.hole, time, low);
     if (world.lanterns.length) drawLanterns(ctx, world.lanterns, time);
     if (world.pairs.length) drawReflections(ctx, world.pairs, ASSAULT_WORLD_WIDTH, ASSAULT_WORLD_HEIGHT, core.player, time);
@@ -13808,7 +14026,7 @@ export default function NexusSerpentDemo() {
         speedMult = 0.45;
       }
       speedMult *= getEnemySpeedMultiplierFromStatus(enemy);
-      if (law?.id === 'eco' && !enemy.isBoss) speedMult *= 1.25;
+      if ((seamNow() ? lawAt(enemy) : law)?.id === 'eco' && !enemy.isBoss) speedMult *= 1.25;
       if (dailyRef.current && !enemy.isBoss) speedMult *= dailyRef.current.rule.foeSpeed;
       if (!enemy.isBoss) speedMult *= levelRef.current.foeSpeed;
 
@@ -15047,9 +15265,15 @@ export default function NexusSerpentDemo() {
     drawAssaultAreaEffects(ctx);
 
     // 5. Draw enemies
+    const rift = seamNow(), far = (e: any) => Boolean(rift) && !core.sewn && seamSide(rift!, e) * seamSide(rift!, core.player) < 0;
     core.assaultRun.enemies.forEach((enemy: any) => {
+      ctx.globalAlpha = far(enemy) ? 0.5 : 1;
       if (enemy.isBoss) {
-        drawNexusAssaultBoss(ctx, enemy);
+        drawNexusAssaultBoss(ctx, enemy); ctx.globalAlpha = 1;
+        if (enemy.breath !== undefined && enemy.breath < BREATH_WARN) {
+          // El hueco se dibuja antes que el anillo: se lee, se busca y se cruza.
+          const z = 1 - enemy.breath / BREATH_WARN, a = gapCenter(enemy.gap ?? 0), w = 0.72; ctx.save(); ctx.lineWidth = 7; ctx.strokeStyle = `rgba(255,70,90,${0.25 + z * 0.6})`; ctx.beginPath(); ctx.arc(enemy.x, enemy.y, enemy.radius + 60 + z * 40, a + w, a - w + Math.PI * 2); ctx.stroke(); ctx.fillStyle = `rgba(120,255,190,${0.16 + z * 0.16})`; ctx.beginPath(); ctx.moveTo(enemy.x, enemy.y); ctx.arc(enemy.x, enemy.y, 330, a - w, a + w); ctx.closePath(); ctx.fill(); ctx.restore();
+        }
         return;
       }
       if (enemy.spawnPortalTimer !== undefined && enemy.spawnPortalTimer > 0) {
@@ -15499,12 +15723,12 @@ export default function NexusSerpentDemo() {
   };
 
   // Play and Start game triggers
-  const handleStartPlaying = (guardian: GuardianId, daily: Daily | null = null) => {
-    dailyRef.current = daily;
+  const handleStartPlaying = (guardian: GuardianId, daily: Daily | null = null, weekly: Weekly | null = null) => {
+    dailyRef.current = daily; weeklyRef.current = weekly; setMarked({ score: false, mark: false });
     dailyFramesRef.current = 0;
     selectedGuardianRef.current = guardian;
     setDailyResult(null);
-    if (!daily) {
+    if (!daily && !weekly) {
       const mark = { mode: gameMode as typeof lastPlay.mode, guardian };
       setLastPlay(mark);
       safeSetLocalStorage('orbi_last_play', JSON.stringify(mark));
@@ -15566,6 +15790,28 @@ export default function NexusSerpentDemo() {
     handleStartPlaying(pendingDaily.guardian as GuardianId, pendingDaily);
   }, [pendingDaily, gameMode, selectedGuardian]);
 
+  const playWeekly = () => { setGameMode('vital_flow'); setPendingWeekly(weeklyFor(new Date())); };
+  useEffect(() => {
+    if (!pendingWeekly || gameMode !== 'vital_flow') return;
+    setPendingWeekly(null); handleStartPlaying(selectedGuardian, null, pendingWeekly);
+  }, [pendingWeekly, gameMode, selectedGuardian]);
+  // RV-21: al terminar, una sola anotación por partida, en el récord de su dificultad.
+  useEffect(() => {
+    if ((gameState !== 'GAMEOVER' && gameState !== 'VICTORY') || dailyRef.current) return;
+    const core = stateRef.current, score = Math.round(core.player.score), week = weeklyRef.current;
+    if (week) {
+      const log = weeklyLogRef.current, old = log[week.week] ?? { best: 0, tries: 0 }; log[week.week] = { best: Math.max(old.best, score), tries: old.tries + 1 };
+      safeSetLocalStorage(WEEKLY_KEY, JSON.stringify(log)); setMarked({ score: score > old.best, mark: false }); return;
+    }
+    const mode = core.gameMode as RecordMode, mark = mode === 'nexus_assault' ? core.assaultRun?.roomIndex ?? 0 : mode === 'infinite' ? core.survival?.elapsedTime ?? 0 : mode === 'demo' ? litCount(core.vitalNet) : ((core.vitalFlow as any)?.sim as Vital | undefined)?.visited.length ?? 0;
+    setMarked(noteRecord(recordsRef.current, mode, levelRef.current.id, { score, mark })); safeSetLocalStorage(RECORDS_KEY, JSON.stringify(recordsRef.current));
+    if (gameState === 'VICTORY' && !(safeGetLocalStorage(STORY_KEY) ?? '').includes('gaia')) { safeSetLocalStorage(STORY_KEY, (safeGetLocalStorage(STORY_KEY) ?? '') + 'gaia '); setStory('gaia'); }
+  }, [gameState]);
+  /** Lo que recuerda el último mundo descubierto en esta partida. */
+  const foundStory = () => {
+    const w = stateRef.current.found; if (!w.length) return undefined; const id = w[w.length - 1];
+    return <div className="end-found" style={{ ['--k' as string]: WORLDS[id].color }}><b>{w.length > 1 ? `Descubriste ${w.length} mundos` : `Descubriste ${WORLDS[id].name}`}</b><p>{WORLD_MEMORIES[id]}</p></div>;
+  };
   const introSeenRef = useRef('');
   const enterFullscreen = () => { if (isTouchDevice && canFullscreen() && !document.fullscreenElement) void toggleFullscreen(); };
   const shellToggles: Toggle[] = [
@@ -15574,12 +15820,10 @@ export default function NexusSerpentDemo() {
     { label: 'Vibración', on: hapticsOn, set: () => { safeSetLocalStorage('orbi_haptics', hapticsOn ? 'off' : 'on'); setHapticsOn(!hapticsOn); } }
   ];
   const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-  const modeRecords = (): Record<PlayMode, string> => ({
-    nexus_assault: codexRef.current.bestRoom > 1 ? `Tu mejor sala: ${codexRef.current.bestRoom}` : '',
-    demo: bestDemoRun ? `Tu récord: ${bestDemoRun.score.toLocaleString('es-CL')}` : '',
-    infinite: bestSurvivalTime > 0 ? `Tu récord: ${mmss(bestSurvivalTime)}` : '',
-    vital_flow: bestVitalFlowScore > 0 ? `Tu récord: ${bestVitalFlowScore.toLocaleString('es-CL')}. Mundos: ${knownWorlds().length} de ${WORLD_IDS.length}` : ''
-  });
+  const modeRecords = (): Record<PlayMode, string> => {
+    const of = (m: PlayMode) => { const t = recordText(recordsRef.current, m, difficulty); return t ? `Récord en ${difficultyOf(difficulty).name.toLowerCase()}: ${t}` : ''; };
+    return { nexus_assault: of('nexus_assault'), demo: of('demo'), infinite: of('infinite'), vital_flow: of('vital_flow') };
+  };
   /** Energías encendidas del jugador en esta partida: núcleos, nodos o reliquias, según el modo. */
   const hudEnergies = (): string[] | undefined => {
     const core = stateRef.current, r = core.assaultRun;
@@ -15599,7 +15843,7 @@ export default function NexusSerpentDemo() {
         mode: gameMode, touch: isTouchDevice, travelled: k.travelled, foes: foes.length, nearest: foes.reduce((m, e) => Math.min(m, Math.hypot(e.x - p.x, e.y - p.y)), Infinity),
         abilityReady: core.ability.cooldownRemaining <= 0, abilityUses: k.uses, kills: gameMode === 'nexus_assault' ? r?.enemiesKilled ?? 0 : gameMode === 'infinite' ? core.survival?.antiSerpentsDefeated ?? 0 : core.vitalNet?.nodes.some(n => n.attackedBy) ? 0 : 1,
         cercos: k.cercos, body: p.segments.length, room: r?.roomIndex ?? 1, lit: litCount(core.vitalNet), picks: Object.keys(core.survival?.director?.relics ?? {}).length,
-        offer: Boolean(core.survival?.director?.offer), nodeAttacked: Boolean(core.vitalNet?.nodes.some(n => n.attackedBy)), eaten: gameMode === 'vital_flow' ? core.vitalFlow?.pickupsCollected ?? 0 : Math.floor(p.pickupEvolutionEnergy ?? 0)
+        offer: Boolean(core.survival?.director?.offer), worlds: living(core.field).length, bridges: core.walk.bridges.length, nodeAttacked: Boolean(core.vitalNet?.nodes.some(n => n.attackedBy)), eaten: gameMode === 'vital_flow' ? core.vitalFlow?.pickupsCollected ?? 0 : Math.floor(p.pickupEvolutionEnergy ?? 0)
       };
       const fresh = learnedNow(facts, learnedRef.current).filter(x => x !== 'v_guard' || k.id === 'v_guard');
       if (fresh.length) { learnedRef.current = [...learnedRef.current, ...fresh]; safeSetLocalStorage(COACH_KEY, JSON.stringify(learnedRef.current)); }
@@ -15629,7 +15873,7 @@ export default function NexusSerpentDemo() {
       const s = survivalSummary;
       return {
         title: s.time >= bestSurvivalTime && s.time > 5 ? 'Tu mejor vuelo' : 'Te apagaste', reason: say(s.cause) ?? '', score: s.score, record: s.score > 0 && s.score >= bestSurvivalScore,
-        facts: [{ label: 'Tiempo', value: mmss(s.time), record: s.time > 5 && s.time >= bestSurvivalTime }, { label: 'Rivales', value: String(s.serpentsDefeated) }, { label: 'Alfas', value: String(s.alphas) }],
+        facts: [{ label: 'Tiempo', value: mmss(s.time), record: s.time > 5 && s.time >= bestSurvivalTime }, { label: 'Rivales', value: String(s.serpentsDefeated) }, { label: 'Mundos', value: String(core.field.planted) }],
         cores: hudEnergies()
       };
     }
@@ -15646,7 +15890,7 @@ export default function NexusSerpentDemo() {
     if (gameMode === 'vital_flow' && core.vitalFlow) {
       const v = core.vitalFlow;
       return {
-        title: 'Fin del viaje', reason: `${vitalFlowSummary?.cause === 'WALL COLLISION' ? 'Chocaste con el borde' : vitalFlowSummary?.cause === 'SELF COLLISION' ? 'Te mordiste la cola' : 'Un obstáculo te detuvo'} en ${WORLDS[((v as any).sim as Vital).world].name}.`, score: stats.score, record: stats.score > 0 && stats.score >= bestVitalFlowScore,
+        title: weeklyRef.current ? `Ruptura ${weeklyRef.current.number}` : 'Fin del viaje', reason: `${vitalFlowSummary?.cause === 'WALL COLLISION' ? 'Chocaste con el borde' : vitalFlowSummary?.cause === 'SELF COLLISION' ? 'Te mordiste la cola' : 'Un obstáculo te detuvo'} en ${WORLDS[((v as any).sim as Vital).world].name}.`, score: stats.score, record: stats.score > 0 && stats.score >= bestVitalFlowScore,
         facts: [{ label: 'Tiempo', value: mmss(v.elapsedTime), record: v.elapsedTime > 5 && v.elapsedTime >= bestVitalFlowTime }, { label: 'Comidas', value: String(v.pickupsCollected) }, { label: 'Mundos', value: String(((v as any).sim as Vital).visited.length) }]
       };
     }
@@ -15655,6 +15899,9 @@ export default function NexusSerpentDemo() {
       facts: [{ label: 'Nodos', value: `${litCount(core.vitalNet)}/9` }, { label: 'Tiempo', value: mmss(core.timeElapsed) }, { label: 'Mejor combo', value: `×${core.statsExtra.maxCombo}` }], cores: hudEnergies()
     };
   };
+  /** La primera vez, el prólogo cuenta de dónde viene la serpiente; después no vuelve a aparecer solo. */
+  const afterStory = useRef<() => void>(() => {});
+  const enterGame = (go: () => void) => { if ((safeGetLocalStorage(STORY_KEY) ?? '').includes('start')) { go(); return; } safeSetLocalStorage(STORY_KEY, 'start '); afterStory.current = go; setStory('start'); };
   const playLast = () => { setGameMode(lastPlay.mode); setSelectedGuardian(lastPlay.guardian); setPendingPlay(lastPlay); };
   useEffect(() => {
     if (!pendingPlay || gameMode !== pendingPlay.mode || selectedGuardian !== pendingPlay.guardian) return;
@@ -15675,11 +15922,14 @@ export default function NexusSerpentDemo() {
     return () => { release(); document.removeEventListener('visibilitychange', leave); };
   }, [gameState]);
 
+  const endStory = () => { const was = story; setStory(null); if (was === 'start') afterStory.current(); };
   // Botón Atrás de Android: pausa la partida, retrocede en los menús y solo sale desde la portada.
   useEffect(() => {
     window.__orbiBack = () => {
       if (dailyResult) { setDailyResult(null); return true; }
+      if (story) { endStory(); return true; }
       if (showCodex) { setShowCodex(false); return true; }
+      if (showAtlas) { setShowAtlas(false); return true; }
       if (gameState === 'PLAYING') { stateRef.current.joystick.active = false; setGameState('PAUSED'); return true; }
       if (gameState === 'PAUSED') { dailyRef.current = null; setHomeView('cover'); handleReturnToMain(); return true; }
       if (gameState === 'CHOOSE') { setHomeView('modes'); handleReturnToMain(); return true; }
@@ -17377,13 +17627,19 @@ export default function NexusSerpentDemo() {
           drawCosmicParticlesGlow(ctx);
 
           // Render floating overlay indicators texts
-          if (currentLaw()?.id === 'memoria') {
-            drawPixelFoes(ctx, core.assaultRun?.enemies ?? [], blackoutChainsRef.current);
+          if (lawPresent('memoria')) {
+            drawPixelFoes(ctx, (core.assaultRun?.enemies ?? []).filter((e: any) => lawAt(e)?.id === 'memoria'), blackoutChainsRef.current);
           }
+          if (core.bossFall) drawBossFall(ctx, { ...core.bossFall, k: core.bossFall.t }, core.lowEffectsMode === true);
           drawFloatingTextsOverlays(ctx);
         } else {
           // Capa 1 & 2: Space Gradient with cinematic gas nebulas (Atmospheric Depth)
           drawSpaceAtmosphereNebula(ctx, cam);
+          if (core.field.patches.length || core.gameMode === 'infinite') {
+            const s = getViewportCamera(), hw = s.viewW / s.zoom / 2, hh = s.viewH / s.zoom / 2;
+            drawField(ctx, core.field, core.vitalEnergyWind, core.lowEffectsMode === true, { l: s.centerX - hw, r: s.centerX + hw, t: s.centerY - hh, b: s.centerY + hh });
+            drawBridges(ctx, core.field, core.walk, core.vitalEnergyWind);
+          }
           // Render Corruption Zones
           drawCorruptionZones(ctx);
 
@@ -17432,11 +17688,15 @@ export default function NexusSerpentDemo() {
         if (core.gameState === 'PLAYING' && !cinematicActiveRef.current) {
           ctx.save();
           ctx.scale(dpr, dpr);
-          if (currentLaw()?.id === 'memoria') drawMemoryFilter(ctx, dimensions.width, dimensions.height);
-          if (currentLaw()?.id === 'penumbra' && core.assaultRun) {
+          // Con la sala partida, cada filtro cubre solo su mitad.
+          const cut = seamNow(), half = (id: UniverseId) => { ctx.save(); if (!cut) return; const c = getViewportCamera(), k = c.zoom; clipSide(ctx, { x: (cut.x - c.centerX) * k + c.viewW / 2, y: (cut.y - c.centerY) * k + c.viewH / 2, a: cut.a }, cut.one === id); };
+          if (lawPresent('memoria')) { half('memoria'); drawMemoryFilter(ctx, dimensions.width, dimensions.height); ctx.restore(); }
+          if (lawPresent('penumbra') && core.assaultRun) {
+            half('penumbra');
             const run = core.assaultRun;
             drawDarkness(ctx, getViewportCamera(), core.player, core.player.angle, core.player.segments, feastWorldRef.current.lanterns,
               [...run.projectiles, ...(run.enemies as any[]).filter(e => e.rush && e.rush.phase !== 'idle')] as any[], run.enemies as any[], core.vitalEnergyWind);
+            ctx.restore();
           }
           if (core.joystick.active) {
             const box = canvas.getBoundingClientRect(), j = core.joystick;
@@ -18372,7 +18632,7 @@ export default function NexusSerpentDemo() {
       const reg = ORBI_ANTI_ENERGY_REGISTRY[serpent.antiEnergy];
       const color = reg.color;
       
-      // Call the high-fidelity modular drawing routine
+      drawTrail(ctx, worldOfEnergy(serpent.antiEnergy), serpent.segments, serpent.radius * (serpent.isAlpha ? 5.4 : 4.4), core.vitalEnergyWind);
       drawSurvivalAntiSerpent(ctx, serpent);
       
       ctx.save();
@@ -18384,9 +18644,9 @@ export default function NexusSerpentDemo() {
       ctx.font = serpent.isAlpha ? 'italic 900 16px "Exo 2", sans-serif' : '700 14px "Exo 2", sans-serif';
       ctx.shadowColor = '#000'; ctx.shadowBlur = 5;
       ctx.textAlign = 'center';
-      ctx.fillStyle = serpent.isAlpha ? '#ffb3c0' : '#f1ecff';
+      ctx.fillStyle = serpent.echo ? '#ffe04d' : serpent.isAlpha ? '#ffb3c0' : '#f1ecff';
       // El nivel se lee junto al nombre: dos por debajo de tu etapa y es presa.
-      ctx.fillText(`${serpent.isAlpha ? 'ALFA ' : ''}${reg.label} · E${serpent.lengthLevel}`, head.x, labelY);
+      ctx.fillText(serpent.echo ? `TU OTRO YO · E${serpent.lengthLevel}` : `${serpent.isAlpha ? 'ALFA ' : ''}${reg.label} · E${serpent.lengthLevel}`, head.x, labelY);
       ctx.shadowBlur = 0;
       
       // Health bar background
@@ -18653,7 +18913,12 @@ export default function NexusSerpentDemo() {
       }
       ctx.restore();
     }
-    drawSerpent(ctx, {
+    const shape = core.gameMode === 'vital_flow' ? null : shownForm(atlasRef.current, formRef.current, core.vitalEnergyWind);
+    if (shape && drawForm(ctx, shape, {
+      points: [{ x: p.x, y: p.y }, ...segments], angle: p.angle, halfWidth: p.bodyScale, material, stage: evolution.stage, cores: cores.map(c => c.material), time: core.vitalEnergyWind,
+      low: core.lowEffectsMode === true, mood: feastWorldRef.current.chomp, hurt: sinceHit < 260
+    })) { /* solo cambia la apariencia: la anatomía, los núcleos y el tamaño son los de siempre */ }
+    else drawSerpent(ctx, {
       points: [{ x: p.x, y: p.y }, ...segments], angle: p.angle, material, head,
       halfWidth: p.bodyScale, headLength: p.bodyScale * 5.4 * (1 + Math.sin(feastWorldRef.current.chomp * Math.PI) * 0.34),
       fins: anatomy.fins, strands: anatomy.strands + (convergence ? 1 : 0),
@@ -18840,7 +19105,8 @@ export default function NexusSerpentDemo() {
     if (gameMode === 'nexus_assault') return [{ label: 'Sala', value: `Sala ${run?.roomIndex ?? 1}` }, score];
     if (gameMode === 'demo') return [{ label: 'Nodos', value: `${litCount(core.vitalNet)} de 9 nodos` }, score];
     if (gameMode === 'vital_flow') return [score];
-    return [{ label: 'Tiempo', value: clock }, score];
+    const worlds = living(core.field).length;
+    return [{ label: 'Tiempo', value: clock }, score, ...(worlds ? [{ label: 'Mundos en la arena', value: `${worlds} de 9 mundos` }] : [])];
   };
 
   return (
@@ -18855,6 +19121,7 @@ export default function NexusSerpentDemo() {
         <div className="absolute inset-0 z-35 bg-red-950/20 border-[8px] border-red-500/30 pointer-events-none animate-pulse" />
       )}
 
+      {gameState === 'PLAYING' && !cinematicActive && !choosingUpgrade && gameMode === 'nexus_assault' && <BossLive core={stateRef} />}
       {gameState === 'PLAYING' && !cinematicActive && sentinelUI && !sentinelUI.defeated && (
         <BossBar name="El Centinela" health={sentinelUI.health / sentinelUI.maxHealth} shield={sentinelUI.maxShield > 0 ? sentinelUI.shield / sentinelUI.maxShield : undefined}
           note={({ forming: 'Despierta', shielded: 'Rompe su escudo con el Pulso', vulnerable: '¡Atácalo ahora!', enraged: 'Enfurecido' } as Record<string, string>)[sentinelUI.phase]} />
@@ -18870,7 +19137,7 @@ export default function NexusSerpentDemo() {
           {!detailedHud && !choosingUpgrade && !cinematicActive && (
             <GameHud
               life={gameMode === 'nexus_assault' ? run?.hp ?? 0 : Math.min(100, stats.energy)} lifeMax={gameMode === 'nexus_assault' ? run?.maxHp ?? 100 : 100}
-              facts={phoneFacts()} stage={`E${evolutionOf(stateRef.current).stage}`} progress={evolutionOf(stateRef.current).progress * 100} color={themeSpecs.primaryColor}
+              facts={phoneFacts()} stage={evolutionOf(stateRef.current).shortLabel} progress={evolutionOf(stateRef.current).progress * 100} color={themeSpecs.primaryColor}
               alert={gameMode === 'demo' && stateRef.current.vitalNet?.nodes.some(n => n.attackedBy) ? 'Nodo atacado' : undefined}
               energies={gameMode === 'demo' ? undefined : hudEnergies()} world={vitalGoal()} onPause={() => setGameState('PAUSED')}
             />
@@ -19175,20 +19442,23 @@ export default function NexusSerpentDemo() {
             wide={dimensions.width > dimensions.height * 1.05} last={{ mode: lastPlay.mode, guardian: GUARDIAN_THEMES[lastPlay.guardian].name.replace(/^Orbi /i, '') }}
             level={difficultyOf(difficulty).name} best={modeRecords()} daily={today} dailyBest={dailyLog.best[today.day]} dailyTries={dailyLog.tries[today.day] ?? 0} toggles={shellToggles}
             view={homeView} setView={setHomeView} sheet={homeSheet} setSheet={setHomeSheet}
-            onPlay={() => { enterFullscreen(); playLast(); }}
+            onPlay={() => { enterFullscreen(); enterGame(playLast); }}
             onPick={m => { setGameMode(m); setGameState('CHOOSE'); }}
             onDaily={() => { setHomeSheet(null); enterFullscreen(); playDaily(); }}
+            weekly={weeklyFor(new Date())} weeklyBest={weeklyLogRef.current[weeklyFor(new Date()).week]?.best ?? 0} onWeekly={() => { setHomeSheet(null); enterFullscreen(); playWeekly(); }} onAtlas={() => setShowAtlas(true)}
             onCodex={() => setShowCodex(true)} onReset={handleResetLocalData}
             onLessons={() => { learnedRef.current = []; safeSetLocalStorage(COACH_KEY, '[]'); }}
           />
           {dailyResult && <DailyResultPanel result={dailyResult.result} isBest={dailyResult.best} onRetry={playDaily} onClose={() => setDailyResult(null)} />}
           {showCodex && <SerpentCodex codex={codexRef.current} onClose={() => setShowCodex(false)} />}
+          {showAtlas && <Atlas log={atlasRef.current} codex={codexRef.current} form={form} element={lastPlay.guardian.toLowerCase()} onForm={pickForm} onClose={() => setShowAtlas(false)} />}
         </>
       )}
 
+      {story && <Story key={story} kind={story} lines={story === 'gaia' ? STORY_GAIA : STORY_START} element={lastPlay.guardian.toLowerCase()} onEnd={endStory} />}
       {gameState === 'CHOOSE' && (
-        <Hangar level={difficulty} onLevel={pickDifficulty} mode={gameMode} themes={GUARDIAN_THEMES} selected={selectedGuardian} onSelect={setSelectedGuardian}
-          onBack={() => { setHomeView('modes'); handleReturnToMain(); }} onPlay={() => { enterFullscreen(); handleStartPlaying(selectedGuardian); }} />
+        <Hangar form={form} forms={formsOf(atlasRef.current)} onForm={pickForm} record={recordText(recordsRef.current, gameMode as RecordMode, difficulty)} level={difficulty} onLevel={pickDifficulty} mode={gameMode} themes={GUARDIAN_THEMES} selected={selectedGuardian} onSelect={setSelectedGuardian}
+          onBack={() => { setHomeView('modes'); handleReturnToMain(); }} onPlay={() => { enterFullscreen(); enterGame(() => handleStartPlaying(selectedGuardian)); }} />
       )}
 
       {/* ========================================================
@@ -19199,7 +19469,7 @@ export default function NexusSerpentDemo() {
           note={dailyRef.current ? 'Desafío del día en curso. Si sales, el intento no cuenta.' : gameMode === 'nexus_assault' ? `Sala ${run?.roomIndex ?? 1} de Nexus Assault.` : 'Tu partida te espera.'}
           mode={gameMode} toggles={shellToggles}
           onResume={handleResumePlay}
-          onRestart={() => (dailyRef.current ? playDaily() : handleStartPlaying(selectedGuardian))}
+          onRestart={() => (dailyRef.current ? playDaily() : weeklyRef.current ? playWeekly() : handleStartPlaying(selectedGuardian))}
           onGuardian={() => { dailyRef.current = null; handleBackToSelect(); }}
           onMenu={() => { dailyRef.current = null; setHomeView('cover'); handleReturnToMain(); }}
         />
@@ -19207,7 +19477,7 @@ export default function NexusSerpentDemo() {
 
       {/* ORBI-RV-01: la reanimación gratis es la única oferta; las compras siguen apagadas (ORBI_ECONOMY_PURCHASES_ENABLED = false). */}
       {(gameState === 'VICTORY' || gameState === 'GAMEOVER') && (
-        <EndScreen {...endOf()} level={levelRef.current.name} mode={gameMode} onAgain={() => { enterFullscreen(); handleStartPlaying(selectedGuardian); }} onSerpent={handleBackToSelect} onMenu={() => { setHomeView('cover'); handleReturnToMain(); }} />
+        <EndScreen {...endOf()} record={marked.score && stateRef.current.player.score > 0} level={levelRef.current.name} mode={gameMode} extra={foundStory()} onAgain={() => { enterFullscreen(); if (weeklyRef.current) playWeekly(); else handleStartPlaying(selectedGuardian); }} onSerpent={handleBackToSelect} onMenu={() => { setHomeView('cover'); handleReturnToMain(); }} />
       )}
     </div>
   );

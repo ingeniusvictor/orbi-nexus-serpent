@@ -49,3 +49,27 @@ export function unlockMemory(c: Codex, stage: number): { codex: Codex; fresh: Me
     fresh: MEMORIES[missing[missing.length - 1] - 1]
   };
 }
+/** RV-21 — Lo que cada mundo recuerda. Se lee al terminar la partida donde lo descubriste, y después en el Atlas. */
+export const WORLD_MEMORIES: Record<import('./vital/sim').WorldId, string> = {
+  bloques: 'Alguien lo construyó pieza a pieza en una tarde de lluvia. Todavía cae alguna que dejó a medias.',
+  anime: 'Aquí nadie se rinde en el último segundo. Por eso los pétalos nunca terminan de caer.',
+  oceano: 'La primera serpiente que perdió el rumbo lloró hasta llenarlo. Ahora es la corriente quien la busca.',
+  cosmos: 'Todas las pantallas apagadas van a dar al mismo punto. Desde lejos parece una estrella negra.',
+  magma: 'Quedó encendido la noche en que alguien olvidó soltar los controles. Aún late.',
+  cristal: 'Un récord que nadie pudo repetir se congeló aquí. Los muros se abren para quien se acerca a él.',
+  tinta: 'Antes de las pantallas, una mano dibujó una serpiente y se quedó dormida. Cada mancha es un sueño suyo.',
+  neon: 'La ciudad que nunca cerró. Las luces son los nombres de quienes jugaron la última ficha.',
+  retro: 'La primera línea sigue aquí, dando la vuelta por los bordes. No sabe que ya ganó.'
+};
+export const STORY_START = [
+  'Antes de la Red Vital hubo una pantalla pequeña y una línea que comía puntos de luz.',
+  'Alguien jugó. Perdió. Y volvió a empezar. Cada partida encendió un universo.',
+  'Cada derrota dejó uno a oscuras. A esas serpientes sin nombre las llamamos Blackout.',
+  'Tú eres la línea que siguió creciendo. Cruza los mundos y devuélveles la luz.'
+];
+export const STORY_GAIA = [
+  'Nueve mundos volvieron a encenderse en una sola red.',
+  'Nueve energías encontraron el mismo cuerpo. Ya no eres una serpiente: eres todas.',
+  'GAIA no es el final. Es alguien, en algún lugar, volviendo a empezar.'
+];
+export const STORY_KEY = 'orbi_story';

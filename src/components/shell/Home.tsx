@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Play, Settings, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Orbit, CalendarDays, ChevronRight, Play, Settings, X } from 'lucide-react';
 import version from '../../../version.json';
 import type { Daily, DailyResult } from '../../gameplay/daily';
 import { haptics } from '../../platform/phone';
 import { DailyStrip } from '../DailyChallenge';
+import type { Weekly } from '../../gameplay/weekly';
+import { WORLDS } from '../../gameplay/vital/sim';
+import { WorldDisc } from '../SerpentCanvas';
 import { Cover, Logo } from './Cover';
 import { MODES, modeOf, type PlayMode } from './modes';
 
@@ -54,7 +57,7 @@ export type HomeProps = {
   daily: Daily; dailyBest?: DailyResult; dailyTries: number; toggles: Toggle[];
   view: 'cover' | 'modes'; setView: (v: 'cover' | 'modes') => void;
   sheet: null | 'daily' | 'settings'; setSheet: (s: null | 'daily' | 'settings') => void;
-  onPlay: () => void; onPick: (m: PlayMode) => void; onDaily: () => void; onCodex: () => void; onReset: () => void; onLessons: () => void;
+  onPlay: () => void; onPick: (m: PlayMode) => void; onDaily: () => void; weekly: Weekly; weeklyBest: number; onWeekly: () => void; onAtlas: () => void; onCodex: () => void; onReset: () => void; onLessons: () => void;
 };
 export function Home(p: HomeProps) {
   const [asking, setAsking] = useState(false), [lessons, setLessons] = useState(false);
@@ -79,13 +82,21 @@ export function Home(p: HomeProps) {
             <button className="cta cta-big" onClick={p.onPlay}><Play /><span>Jugar<small>{mode.name} con {p.last.guardian}, {p.level.toLowerCase()}</small></span></button>
             <div className="home-row">
               <button className="ghost" onClick={() => p.setView('modes')}>Elegir modo</button>
-              <button className="ghost ghost-day" onClick={() => p.setSheet('daily')}><CalendarDays />Desafío del día</button>
+              <button className="ghost ghost-day" onClick={() => p.setSheet('daily')}><CalendarDays />Desafíos</button>
             </div>
+            <button className="ghost ghost-atlas" onClick={p.onAtlas}><Orbit /><span>Atlas<i> del Multiverso</i></span></button>
           </div>
         </div>
         <footer className="home-sign"><span>Creado por <b>Victor Marcel León Pacheco</b></span><span>© 2026 ORBI Ecosystem SpA</span>{p.wide && <span className="home-version">Versión {version.name}</span>}</footer>
       </>}
-      {p.sheet === 'daily' && <Sheet title={`Desafío del día ${p.daily.number}`} onClose={() => p.setSheet(null)}><DailyStrip daily={p.daily} best={p.dailyBest} tries={p.dailyTries} onPlay={p.onDaily} /></Sheet>}
+      {p.sheet === 'daily' && <Sheet title="Desafíos" onClose={() => p.setSheet(null)}>
+        <h3 className="sheet-sub">Hoy</h3><DailyStrip daily={p.daily} best={p.dailyBest} tries={p.dailyTries} onPlay={p.onDaily} />
+        <h3 className="sheet-sub">Esta semana</h3>
+        <div className="week"><div className="week-worlds"><WorldDisc world={p.weekly.one} lit /><WorldDisc world={p.weekly.two} lit /></div>
+          <h3>Ruptura {p.weekly.number}</h3><p><b style={{ color: WORLDS[p.weekly.one].color }}>{WORLDS[p.weekly.one].name}</b> y <b style={{ color: WORLDS[p.weekly.two].color }}>{WORLDS[p.weekly.two].name}</b> se rompieron uno dentro del otro. Las dos reglas actúan a la vez.</p>
+          <p className="day-note">Vital Flow en normal, con tu última serpiente. Cambia cada lunes y es igual para todos.{p.weeklyBest > 0 && ` Tu mejor marca: ${p.weeklyBest.toLocaleString('es-CL')}.`}</p>
+          <button className="cta cta-big" onClick={p.onWeekly}><Play /><span>{p.weeklyBest > 0 ? 'Mejorar mi marca' : 'Jugar'}</span></button></div>
+      </Sheet>}
       {p.sheet === 'settings' && (
         <Sheet title="Ajustes" onClose={() => { p.setSheet(null); setAsking(false); }}>
           <Switches toggles={p.toggles} />

@@ -23,7 +23,7 @@ function pilot(v: Vital): void {
   if (!best || room(best) < Math.min(60, v.body.length + 4)) best = DIRS.filter(d => !(d.x === -v.dir.x && d.y === -v.dir.y)).map(d => ({ d, r: room(d) })).sort((a, b) => b.r - a.r)[0].d;
   v.started = true; steer(v, best);
 }
-test('los ocho mundos tienen nombre, ley y color', () => { assert.equal(WORLD_IDS.length, 8); for (const w of WORLD_IDS) assert.ok(WORLDS[w].name && WORLDS[w].law.length <= 42 && /^#/.test(WORLDS[w].color), w); });
+test('los nueve mundos tienen nombre, ley y color', () => { assert.equal(WORLD_IDS.length, 9); for (const w of WORLD_IDS) assert.ok(WORLDS[w].name && WORLDS[w].law.length <= 42 && /^#/.test(WORLDS[w].color), w); });
 test('ningún mundo encierra al jugador ni pone obstáculos encima o justo delante', () => {
   for (const w of WORLD_IDS) for (const l of DIFFICULTIES) for (let i = 0; i < 25; i++) for (const [c, r] of [[16, 25], [27, 15], [33, 16]]) {
     const v = make(w, 's' + i, l, c, r); assert.ok(fits(v, []), w); assert.equal(v.foods.length, 1);
@@ -51,7 +51,7 @@ test('en Viborita los bordes se atraviesan; en los demás no', () => {
 test('un piloto recorre los mundos: abre portales, los cruza, se acorta y suma', () => {
   const seen = new Set<string>(); let crossings = 0, longest = 0, dead = 0; const causes: Record<string, number> = {};
   for (let s = 0; s < 24; s++) {
-    const v = make(WORLD_IDS[s % 8], 'run' + s, DIFFICULTIES[s % 3]); pilot(v);
+    const v = make(WORLD_IDS[s % 9], 'run' + s, DIFFICULTIES[s % 3]); pilot(v);
     for (let i = 0; i < 60 * 150 && !v.dead; i++) {
       const len = v.body.length; pilot(v);
       for (const e of stepVital(v, 1 / 60)) {
@@ -63,7 +63,7 @@ test('un piloto recorre los mundos: abre portales, los cruza, se acorta y suma',
     }
   }
   console.log('# cruces', crossings, 'muertes', dead, JSON.stringify(causes), 'largo', longest);
-  assert.equal(seen.size, 8); assert.ok(crossings > 100, String(crossings));
+  assert.equal(seen.size, 9); assert.ok(crossings > 100, String(crossings));
 });
 test('el dibujo sigue el recorrido: puntos parejos y sin saltos', () => {
   const v = make('anime'); v.obstacles = []; steer(v, { x: 0, y: -1 }); for (let i = 0; i < 25; i++) stepVital(v, 1 / 60);
@@ -93,6 +93,6 @@ test('la dificultad ordena de verdad: fácil perdona más y puntúa menos que di
   const [f, n, d] = ['facil', 'normal', 'dificil'].map(difficultyOf);
   assert.ok(f.taken < n.taken && n.taken < d.taken); assert.ok(f.foeHealth < n.foeHealth && n.foeHealth < d.foeHealth); assert.ok(f.foeSpeed < d.foeSpeed); assert.ok(f.score < n.score && n.score < d.score);
 });
-test('los tableros de teléfono caben en los ocho mundos', () => {
+test('los tableros de teléfono caben en los nueve mundos', () => {
   for (const [c, r] of [[13, 24], [13, 22], [24, 12], [16, 23]]) for (const w of WORLD_IDS) for (let i = 0; i < 20; i++) { const v = make(w, 't' + i, DIFFICULTIES[2], c, r); assert.ok(fits(v, []), `${w} ${c}x${r}`); assert.ok(v.foods.length >= 1); }
 });

@@ -6,7 +6,7 @@ import { DIFFICULTIES, type Difficulty } from '../difficulty';
 
 export const CELL = 40;
 export type Cell = { x: number; y: number };
-export const WORLD_IDS = ['bloques', 'anime', 'oceano', 'cosmos', 'magma', 'cristal', 'tinta', 'retro'] as const;
+export const WORLD_IDS = ['bloques', 'anime', 'oceano', 'cosmos', 'magma', 'cristal', 'tinta', 'neon', 'retro'] as const;
 export type WorldId = (typeof WORLD_IDS)[number];
 export type WorldInfo = { id: WorldId; name: string; law: string; color: string };
 export const WORLDS: Record<WorldId, WorldInfo> = {
@@ -17,11 +17,12 @@ export const WORLDS: Record<WorldId, WorldInfo> = {
   magma: { id: 'magma', name: 'Magma', law: 'Si el suelo brilla, va a estallar', color: '#ff6a2b' },
   cristal: { id: 'cristal', name: 'Cristal', law: 'Los muros se abren y se cierran', color: '#8df4ff' },
   tinta: { id: 'tinta', name: 'Tinta', law: 'Cada bocado deja una mancha', color: '#e8dfca' },
+  neon: { id: 'neon', name: 'Neón', law: 'Tu estela queda encendida: no la toques', color: '#f4ff52' },
   retro: { id: 'retro', name: 'Viborita', law: 'Sal por un borde y entra por el otro', color: '#b5cf4e' }
 };
-export type ObstacleKind = 'solid' | 'drop' | 'stain' | 'geyser' | 'gate' | 'hole';
+export type ObstacleKind = 'solid' | 'drop' | 'stain' | 'geyser' | 'gate' | 'hole' | 'trail';
 /** `t` corre desde que aparece; `on` = ahora mismo cierra el paso. */
-export type Obstacle = { id: number; x: number; y: number; kind: ObstacleKind; t: number; on: boolean; seed: number; phase: number; group: number };
+export type Obstacle = { id: number; x: number; y: number; kind: ObstacleKind; t: number; on: boolean; seed: number; phase: number; group: number; /** mundo que lo puso */ of: WorldId };
 export type Jelly = { id: number; x: number; y: number; ax: number; ay: number; dx: number; dy: number; span: number; t: number; rest: number };
 export type Food = { id: number; x: number; y: number; rare: boolean; t: number };
 export type Portal = { x: number; y: number; to: WorldId; t: number };
@@ -36,28 +37,36 @@ export type Vital = {
   body: Cell[]; tail: Cell; next: Cell; dir: Cell; queue: Cell[]; step: number; grow: number; turned: boolean; skid: Cell; stall: number; bitten: boolean;
   foods: Food[]; obstacles: Obstacle[]; jellies: Jelly[]; portals: Portal[]; currents: Current[]; hole: Cell | null;
   eaten: number; eatenHere: number; chain: number; chainT: number; time: number; grace: number; hurt: number; started: boolean; dead: boolean;
+  /** Ruptura: segundo mundo cuya regla actúa a la vez. */
+  blend: WorldId | null;
+  /** Recorrido libre: la misma serpiente fuera del tablero, en los otros modos. */
+  free?: { line: { x: number; y: number }[]; angle: number };
   level: Difficulty; rng: () => number; nextId: number; dropT: number; worldT: number; mood: number;
 };
 const DIRS: Cell[] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
 const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 const cheb = (a: Cell, b: Cell) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
-export function createVital(o: { cols: number; rows: number; left: number; top: number; world: WorldId; level?: Difficulty; rng?: () => number }): Vital {
+export function createVital(o: { cols: number; rows: number; left: number; top: number; world: WorldId; blend?: WorldId | null; level?: Difficulty; rng?: () => number }): Vital {
   const c = { x: Math.floor(o.cols / 2) - 1, y: Math.floor(o.rows / 2) }, body = [0, 1, 2, 3].map(i => ({ x: c.x - i, y: c.y }));
   const v: Vital = {
-    cols: o.cols, rows: o.rows, left: o.left, top: o.top, world: o.world, from: null, visited: [o.world], crossings: 0,
+    cols: o.cols, rows: o.rows, left: o.left, top: o.top, world: o.world, from: null, visited: o.blend ? [o.world, o.blend] : [o.world], crossings: 0,
     body, tail: { x: c.x - 4, y: c.y }, next: { x: c.x + 1, y: c.y }, dir: { x: 1, y: 0 }, queue: [], step: 0, grow: 0, turned: false, skid: { x: 0, y: 0 }, stall: 0, bitten: false,
     foods: [], obstacles: [], jellies: [], portals: [], currents: [], hole: null,
     eaten: 0, eatenHere: 0, chain: 0, chainT: 0, time: 0, grace: 0, hurt: 0, started: false, dead: false,
-    level: o.level ?? DIFFICULTIES[1], rng: o.rng ?? Math.random, nextId: 1, dropT: 0, worldT: 0, mood: 0
+    level: o.level ?? DIFFICULTIES[1], rng: o.rng ?? Math.random, nextId: 1, dropT: 0, worldT: 0, mood: 0, blend: o.blend ?? null
   };
   furnish(v); feedBoard(v);
   return v;
 }
 
 export const inside = (v: Vital, c: Cell) => c.x >= 0 && c.y >= 0 && c.x < v.cols && c.y < v.rows;
-export const wraps = (v: Vital) => v.world === 'retro';
-const closes = (o: Obstacle) => o.kind === 'solid' || o.kind === 'hole' || ((o.kind === 'drop' || o.kind === 'stain' || o.kind === 'gate') && o.on);
+/** ¿Rige aquí la regla de este mundo? En una Ruptura rigen dos. */
+export const rules = (v: Vital, w: WorldId): boolean => v.world === w || v.blend === w;
+export const wraps = (v: Vital) => rules(v, 'retro');
+/** Segundos que dura encendida la estela de Neón. */
+export const TRAIL_LIFE = 1.7;
+const closes = (o: Obstacle) => o.kind === 'solid' || o.kind === 'hole' || o.kind === 'trail' || ((o.kind === 'drop' || o.kind === 'stain' || o.kind === 'gate') && o.on);
 export const ahead = (v: Vital): Cell => {
   const h = v.body[0], n = { x: h.x + v.dir.x, y: h.y + v.dir.y };
   return wraps(v) ? { x: (n.x + v.cols) % v.cols, y: (n.y + v.rows) % v.rows } : n;
@@ -73,7 +82,7 @@ const free = (v: Vital, c: Cell) => inside(v, c) && !v.body.some(b => same(b, c)
 /** Un obstáculo nunca encierra: todas las casillas quedan unidas y ninguna sin salida. */
 export function fits(v: Vital, add: Cell[]): boolean {
   const wall = new Set<number>(), key = (c: Cell) => c.y * v.cols + c.x;
-  for (const o of v.obstacles) if (o.kind !== 'geyser') wall.add(key(o)); for (const c of add) wall.add(key(c));
+  for (const o of v.obstacles) if (o.kind !== 'geyser' && o.kind !== 'trail') wall.add(key(o)); for (const c of add) wall.add(key(c));
   const open = (c: Cell) => inside(v, c) && !wall.has(key(c)); let start: Cell | null = null, total = 0;
   for (let y = 0; y < v.rows; y++) for (let x = 0; x < v.cols; x++) {
     const c = { x, y }; if (!open(c)) continue; total++; start ??= c;
@@ -93,8 +102,9 @@ const fair = (v: Vital, c: Cell, r = 4) => {
   const h = v.body[0], dx = (c.x - h.x) * v.dir.x + (c.y - h.y) * v.dir.y, side = Math.abs((c.x - h.x) * v.dir.y) + Math.abs((c.y - h.y) * v.dir.x);
   return cheb(c, h) >= r && !(dx > 0 && dx < 9 && side < 1);
 };
+let laying: WorldId = 'bloques';
 const put = (v: Vital, c: Cell, kind: ObstacleKind, on: boolean, phase = 0, group = 0) => {
-  const o: Obstacle = { id: v.nextId++, x: c.x, y: c.y, kind, t: 0, on, seed: v.rng(), phase, group }; v.obstacles.push(o); return o;
+  const o: Obstacle = { id: v.nextId++, x: c.x, y: c.y, kind, t: 0, on, seed: v.rng(), phase, group, of: laying }; v.obstacles.push(o); return o;
 };
 function scatter(v: Vital, n: number, shapes: Cell[][], kind: ObstacleKind = 'solid'): void {
   for (let k = 0; k < Math.round(n); k++) {
@@ -112,8 +122,8 @@ export const CHAIN_WINDOW = 4;
 /** Prepara el mundo actual. Se escala con el tamaño del tablero para que teléfono y escritorio se sientan igual. */
 function furnish(v: Vital): void {
   v.obstacles = []; v.jellies = []; v.currents = []; v.hole = null; v.dropT = 0; v.worldT = 0;
-  const k = v.level.hazards * Math.max(0.7, (v.cols * v.rows) / 380);
-  switch (v.world) {
+  const k = v.level.hazards * Math.max(0.7, (v.cols * v.rows) / 380) * (v.blend ? 0.68 : 1);
+  for (const w of v.blend ? [v.world, v.blend] : [v.world]) { laying = w; switch (w) {
     case 'bloques': scatter(v, 3 * k, [ONE, H2, V2, L3]); break;
     case 'anime': scatter(v, 4 * k, [ONE, ONE, H2, V2]); break;
     case 'oceano': {
@@ -149,8 +159,10 @@ function furnish(v: Vital): void {
       break;
     }
     case 'tinta': scatter(v, 2 * k, [ONE]); break;
+    case 'neon': scatter(v, 2 * k, [ONE, H2, V2]); break;
     case 'retro': scatter(v, 2.4 * k, [H3, V3, H2]); break;
-  }
+  } }
+  laying = v.world;
 }
 /** Bocados: uno siempre; un segundo desde el décimo. En Cosmos nacen en la órbita. */
 export function feedBoard(v: Vital): void {
@@ -165,7 +177,7 @@ export function feedBoard(v: Vital): void {
 const cheb2 = (c: Cell, h: Cell) => Math.max(Math.abs(c.x - h.x), Math.abs(c.y - h.y));
 export const portalNeed = (v: Vital) => 5 + Math.min(4, v.crossings);
 function openPortals(v: Vital, out: VitalEvent[]): void {
-  const others = WORLD_IDS.filter(w => w !== v.world), order = others.map(w => ({ w, k: v.rng() + (v.visited.includes(w) ? 2 : 0) })).sort((a, b) => a.k - b.k).map(o => o.w);
+  const others = v.blend ? [v.blend] : WORLD_IDS.filter(w => w !== v.world), order = others.map(w => ({ w, k: v.rng() + (v.visited.includes(w) ? 2 : 0) })).sort((a, b) => a.k - b.k).map(o => o.w);
   for (const to of order.slice(0, v.crossings === 0 ? 1 : 2)) {
     const ring = (c: Cell) => { for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (!free(v, { x: c.x + x, y: c.y + y })) return false; return true; };
     const at = pick(v, c => ring(c) && fair(v, c, 5) && !v.portals.some(p => cheb(p, c) < 6), 1, 200) ?? pick(v, c => free(v, c) && fair(v, c, 4), 1, 200);
@@ -175,7 +187,7 @@ function openPortals(v: Vital, out: VitalEvent[]): void {
 }
 function cross(v: Vital, to: WorldId, out: VitalEvent[]): void {
   const from = v.world, fresh = !v.visited.includes(to), keep = Math.max(4, Math.ceil(v.body.length * 0.55)), trimmed = v.body.length - keep;
-  v.body.length = keep; v.tail = { ...v.body[keep - 1] }; v.grow = 0; v.world = to; v.from = from; v.crossings++; if (fresh) v.visited.push(to);
+  v.body.length = keep; v.tail = { ...v.body[keep - 1] }; v.grow = 0; v.world = to; if (v.blend) v.blend = from; v.from = from; v.crossings++; if (fresh) v.visited.push(to);
   v.portals = []; v.foods = []; v.eatenHere = 0; v.grace = 1.4; v.mood = 1;
   furnish(v); feedBoard(v);
   out.push({ type: 'cross', from, to, trimmed, fresh, points: Math.round((400 + 100 * v.crossings + trimmed * 40) * (fresh ? 1.5 : 1)) });
@@ -199,7 +211,7 @@ export function steer(v: Vital, d: Cell): boolean {
 }
 export function paceOf(v: Vital): number {
   let s = Math.min(9.2, 5.3 + v.eaten * 0.045 + v.crossings * 0.12) * v.level.pace;
-  if (v.world === 'oceano') { const c = currentAt(v, v.body[0].y); if (c && v.dir.x) s *= v.dir.x === c.dir ? 1.45 : 0.68; }
+  if (rules(v, 'oceano')) { const c = currentAt(v, v.body[0].y); if (c && v.dir.x) s *= v.dir.x === c.dir ? 1.45 : 0.68; }
   return s;
 }
 export const currentAt = (v: Vital, y: number) => v.currents.find(c => y >= c.row && y < c.row + c.rows) ?? null;
@@ -229,7 +241,7 @@ export function stepVital(v: Vital, dt: number): VitalEvent[] {
     if (!v.bitten && v.step >= 0.45) { v.bitten = true; const world = v.world; bite(v, v.next, out); if (v.world !== world) left = Math.min(left, 0.2); }
     if (v.step >= 1 - 1e-9) {
       v.body.unshift(v.next); v.step = 0; v.turned = false; v.bitten = false;
-      if (v.grow > 0) { v.grow--; v.tail = { ...v.body[v.body.length - 1] }; } else v.tail = v.body.pop()!;
+      if (v.grow > 0) { v.grow--; v.tail = { ...v.body[v.body.length - 1] }; } else { v.tail = v.body.pop()!; if (rules(v, 'neon') && !v.obstacles.some(o => same(o, v.tail)) && !v.body.some(b => same(b, v.tail))) { laying = 'neon'; put(v, v.tail, 'trail', true); } }
     }
   }
   if (!v.dead) hazards(v, out);
@@ -239,17 +251,17 @@ function bite(v: Vital, c: Cell, out: VitalEvent[]): void {
   const i = v.foods.findIndex(f => same(f, c));
   if (i >= 0) {
     const f = v.foods.splice(i, 1)[0]; v.eaten++; v.eatenHere++; v.grow += f.rare ? 2 : 1; v.mood = 1;
-    v.chain = v.chainT > 0 ? v.chain + 1 : 1; v.chainT = CHAIN_WINDOW * (v.world === 'anime' ? 1.25 : 1);
-    const mult = (v.world === 'anime' ? Math.min(5, v.chain) : 1) * (v.portals.length ? 2 : 1);
+    v.chain = v.chainT > 0 ? v.chain + 1 : 1; v.chainT = CHAIN_WINDOW * (rules(v, 'anime') ? 1.25 : 1);
+    const mult = (rules(v, 'anime') ? Math.min(5, v.chain) : 1) * (v.portals.length ? 2 : 1);
     out.push({ type: 'eat', x: c.x, y: c.y, rare: f.rare, chain: v.chain, points: (f.rare ? 250 : 100) * mult });
-    if (v.world === 'tinta' && fits(v, [c])) put(v, c, 'stain', false);
+    if (rules(v, 'tinta') && fits(v, [c])) { laying = 'tinta'; put(v, c, 'stain', false); }
     if (v.eatenHere >= portalNeed(v) && !v.portals.length) openPortals(v, out);
     feedBoard(v);
   }
   const p = v.portals.find(q => cheb(q, c) === 0 || (Math.abs(q.x - c.x) + Math.abs(q.y - c.y) === 1));
   if (p) cross(v, p.to, out);
 }
-function tickWorld(v: Vital, dt: number, out: VitalEvent[]): void {
+export function tickWorld(v: Vital, dt: number, out: VitalEvent[]): void {
   for (const f of v.foods) f.t += dt; for (const p of v.portals) p.t += dt;
   const occupied = (o: Cell) => v.body.some(b => same(b, o)) || same(v.step > 0 ? v.next : ahead(v), o);
   for (const o of v.obstacles) {
@@ -259,12 +271,13 @@ function tickWorld(v: Vital, dt: number, out: VitalEvent[]): void {
     else if (o.kind === 'geyser') { const was = o.on; o.on = (o.t + o.phase) % GEYSER.cycle > GEYSER.cycle - GEYSER.blast; if (o.on && !was) out.push({ type: 'erupt', x: o.x, y: o.y }); }
     else if (o.kind === 'gate') { const want = (o.t + o.phase) % GATE.cycle > GATE.cycle - GATE.shut; if (!want) o.on = false; else if (!o.on && !occupied(o) && !v.foods.some(f => same(f, o))) o.on = true; }
   }
-  if (v.world === 'tinta') { const wet = v.obstacles.filter(o => o.kind === 'stain'), max = Math.round(9 * v.level.hazards); if (wet.length > max) { const old = wet[0]; v.obstacles = v.obstacles.filter(o => o !== old); } }
-  if (v.world === 'bloques' && (v.dropT += dt) > 5.2 / v.level.hazards && v.obstacles.length < Math.round((v.cols * v.rows) * 0.05 * v.level.hazards)) {
-    v.dropT = 0; const c = pick(v, q => free(v, q) && fair(v, q, 3) && fits(v, [q])); if (c) put(v, c, 'drop', false);
+  if (rules(v, 'tinta')) { const wet = v.obstacles.filter(o => o.kind === 'stain'), max = Math.round(9 * v.level.hazards); if (wet.length > max) { const old = wet[0]; v.obstacles = v.obstacles.filter(o => o !== old); } }
+  if (rules(v, 'bloques') && (v.dropT += dt) > 5.2 / v.level.hazards && v.obstacles.length < Math.round((v.cols * v.rows) * 0.05 * v.level.hazards)) {
+    v.dropT = 0; const c = pick(v, q => free(v, q) && fair(v, q, 3) && fits(v, [q])); if (c) { laying = 'bloques'; put(v, c, 'drop', false); }
   }
-  if (v.world === 'oceano') for (const j of v.jellies) { j.t += dt; j.rest = Math.max(0, j.rest - dt); const k = (1 - Math.cos(j.t * 0.9)) / 2 * j.span; j.x = j.ax + j.dx * k; j.y = j.ay + j.dy * k; }
-  if (v.world === 'cosmos' && v.hole) for (const f of v.foods) if (f.t > 1.05) {
+  if (rules(v, 'neon')) v.obstacles = v.obstacles.filter(o => o.kind !== 'trail' || o.t < TRAIL_LIFE);
+  if (rules(v, 'oceano')) for (const j of v.jellies) { j.t += dt; j.rest = Math.max(0, j.rest - dt); const k = (1 - Math.cos(j.t * 0.9)) / 2 * j.span; j.x = j.ax + j.dx * k; j.y = j.ay + j.dy * k; }
+  if (rules(v, 'cosmos') && v.hole) for (const f of v.foods) if (f.t > 1.05) {
     f.t = 0; const rx = f.x - v.hole.x, ry = f.y - v.hole.y, r = Math.max(Math.abs(rx), Math.abs(ry));
     // Una casilla en sentido horario por el borde del cuadrado de radio r.
     const n = Math.abs(ry + r) < 0.01 && rx < r - 0.01 ? { x: f.x + 1, y: f.y } : Math.abs(rx - r) < 0.01 && ry < r - 0.01 ? { x: f.x, y: f.y + 1 } : Math.abs(ry - r) < 0.01 && rx > -r + 0.01 ? { x: f.x - 1, y: f.y } : { x: f.x, y: f.y - 1 };

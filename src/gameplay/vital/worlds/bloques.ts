@@ -10,7 +10,24 @@ function cube(ctx: Ctx, x: number, y: number, s: number, h: number, top: string,
   ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.fillRect(x + s - 3, y0 - s - h, 3, s * 2); ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.fillRect(x - s, y0 + s - 4, s * 2, 4);
 }
 const STONE = ['#b9c0c9', '#a5aeb9', '#c6ccd4'], WOOD = ['#d99a4e', '#cf8d3f'];
+type Item = { y: number; fn: () => void };
+function cubes(ctx: Ctx, s: Scene, items: Item[]): void {
+  const { v, mat, time } = s;
+    const pts = body(v, 35, 0), n = pts.length, cores = coreAt(s, n);
+    pts.forEach((q, i) => items.push({ y: q.y + (i ? 0 : 1), fn: () => {
+      const k = i / Math.max(1, n - 1), size = i ? 17.5 - k * 5 : 20.5, h = i ? 20 - k * 8 : 26, hop = i ? Math.max(0, Math.sin(time * 9 - i * 0.7)) * 2.5 : 0, c = i % 2 ? mix(mat.body, mat.rim, 0.55) : mix(mat.accent, mat.rim, 0.25);
+      cube(ctx, q.x, q.y, size, h, css(v.hurt > 0 ? mix(c, WHITE, 0.7) : c), css(mix(mat.deep, mat.body, 0.7)), hop);
+      const core = cores.get(i), y = q.y - h - hop;
+      if (core) { glow(ctx, q.x, y, 30, core.accent, 0.75); ctx.fillStyle = css(core.rim); ctx.fillRect(q.x - 8, y - 8, 16, 16); ctx.fillStyle = '#fff'; ctx.fillRect(q.x - 4.5, y - 4.5, 9, 9); }
+      if (i) return;
+      // Cara cuadrada: ojos hacia donde avanza.
+      const d = v.free ? { x: Math.cos(v.free.angle), y: Math.sin(v.free.angle) } : v.dir, px = -d.y, py = d.x, eye = (sd: number) => { const ex = q.x + d.x * 7 + px * 10 * sd, ey = y + d.y * 7 + py * 10 * sd; ctx.fillStyle = '#fff'; ctx.fillRect(ex - 7, ey - 7, 14, 14); ctx.fillStyle = '#141a2c'; if (v.stall > 0) { ctx.fillRect(ex - 5, ey - 2, 10, 4); return; } ctx.fillRect(ex - 3.5 + d.x * 3, ey - 3.5 + d.y * 3, 7.5, 7.5); ctx.fillStyle = '#fff'; ctx.fillRect(ex - 3 + d.x * 3, ey - 3 + d.y * 3, 3, 3); };
+      eye(1); eye(-1); ctx.fillStyle = css(mat.hot); ctx.fillRect(q.x - d.x * 13 - 4, y - d.y * 13 - 4, 8, 8);
+      if (d.y > 0.7) { ctx.fillStyle = '#141a2c'; ctx.fillRect(q.x - 8, y + 20.5 + 9, 16, v.mood > 0 ? 9 : 4); }
+    } }));
+}
 export const bloques: WorldArt = {
+  snake(ctx, s) { const items: Item[] = []; cubes(ctx, s, items); items.sort((a, b) => a.y - b.y).forEach(i => i.fn()); },
   bake(ctx, f, v, r) {
     const cells = Math.ceil(f.m / CELL);
     for (let y = -cells; y < v.rows + cells; y++) for (let x = -cells; x < v.cols + cells; x++) {
@@ -30,7 +47,7 @@ export const bloques: WorldArt = {
     void r;
   },
   draw(ctx, s) {
-    const { v, mat, time } = s, items: { y: number; fn: () => void }[] = [];
+    const { v, time } = s, items: { y: number; fn: () => void }[] = [];
     for (const o of v.obstacles) {
       const p = toWorld(v, o.x, o.y);
       if (o.kind === 'drop' && (!o.on || o.t < DROP_WARN + 0.25)) {
@@ -52,18 +69,7 @@ export const bloques: WorldArt = {
         else { cube(ctx, p.x, p.y, 12.5, 14, '#ff4b3e', '#bf1f1c', bob); ctx.fillStyle = '#6b3b18'; ctx.fillRect(p.x - 2, p.y - 24 - bob, 5, 9); ctx.fillStyle = '#4fd043'; ctx.fillRect(p.x + 3, p.y - 26 - bob, 10, 6); }
       } });
     }
-    const pts = body(v, 35, 0), n = pts.length, cores = coreAt(s, n);
-    pts.forEach((q, i) => items.push({ y: q.y + (i ? 0 : 1), fn: () => {
-      const k = i / Math.max(1, n - 1), size = i ? 17.5 - k * 5 : 20.5, h = i ? 20 - k * 8 : 26, hop = i ? Math.max(0, Math.sin(time * 9 - i * 0.7)) * 2.5 : 0, c = i % 2 ? mix(mat.body, mat.rim, 0.55) : mix(mat.accent, mat.rim, 0.25);
-      cube(ctx, q.x, q.y, size, h, css(v.hurt > 0 ? mix(c, WHITE, 0.7) : c), css(mix(mat.deep, mat.body, 0.7)), hop);
-      const core = cores.get(i), y = q.y - h - hop;
-      if (core) { glow(ctx, q.x, y, 30, core.accent, 0.75); ctx.fillStyle = css(core.rim); ctx.fillRect(q.x - 8, y - 8, 16, 16); ctx.fillStyle = '#fff'; ctx.fillRect(q.x - 4.5, y - 4.5, 9, 9); }
-      if (i) return;
-      // Cara cuadrada: ojos hacia donde avanza.
-      const d = v.dir, px = -d.y, py = d.x, eye = (sd: number) => { const ex = q.x + d.x * 7 + px * 10 * sd, ey = y + d.y * 7 + py * 10 * sd; ctx.fillStyle = '#fff'; ctx.fillRect(ex - 7, ey - 7, 14, 14); ctx.fillStyle = '#141a2c'; if (v.stall > 0) { ctx.fillRect(ex - 5, ey - 2, 10, 4); return; } ctx.fillRect(ex - 3.5 + d.x * 3, ey - 3.5 + d.y * 3, 7.5, 7.5); ctx.fillStyle = '#fff'; ctx.fillRect(ex - 3 + d.x * 3, ey - 3 + d.y * 3, 3, 3); };
-      eye(1); eye(-1); ctx.fillStyle = css(mat.hot); ctx.fillRect(q.x - d.x * 13 - 4, y - d.y * 13 - 4, 8, 8);
-      if (d.y > 0) { ctx.fillStyle = '#141a2c'; ctx.fillRect(q.x - 8, y + 20.5 + 9, 16, v.mood > 0 ? 9 : 4); }
-    } }));
+    if (!s.bare) cubes(ctx, s, items);
     items.sort((a, b) => a.y - b.y).forEach(i => i.fn());
     void box; void frameOf;
   }

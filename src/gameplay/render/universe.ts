@@ -77,3 +77,25 @@ export function drawStick(ctx: Ctx, s: { active: boolean; startX: number; startY
   ctx.beginPath(); ctx.arc(s.startX, s.startY, 46, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.globalAlpha = 0.85; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(s.startX + dx * k, s.startY + dy * k, 19, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
+/** RV-21 — La costura: cada mitad con su color, el borde rasgado y, si estás en ambos, puntadas de luz. */
+export function drawSeam(ctx: Ctx, s: { x: number; y: number; a: number }, one: string, two: string, sewn: boolean, time: number, low: boolean): void {
+  const L = 1700, N = low ? 24 : 48, pt = (i: number, amp: number, sp: number) => [(i / N - 0.5) * 2 * L, Math.sin(i * 1.7 + time * sp) * amp + Math.sin(i * 0.63 - time * sp * 0.7) * amp * 0.8] as const;
+  const path = (amp: number, sp: number) => { ctx.beginPath(); for (let i = 0; i <= N; i++) { const [x, y] = pt(i, amp, sp); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); } };
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.a); ctx.lineJoin = ctx.lineCap = 'round';
+  for (const [c, d] of [[one, 1], [two, -1]] as const) { const g = ctx.createLinearGradient(0, 0, 0, d * 620); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 0.3; ctx.fillStyle = g; path(9, 1.3); ctx.lineTo(L, d * 640); ctx.lineTo(-L, d * 640); ctx.closePath(); ctx.fill(); }
+  ctx.globalCompositeOperation = 'lighter'; for (const [w, a, c, o] of [[34, 0.3, one, 5], [34, 0.3, two, -5], [9, 0.8, '#ffffff', 0]] as const) { ctx.save(); ctx.translate(0, o); ctx.globalAlpha = a; ctx.strokeStyle = c; ctx.lineWidth = w; path(9, 1.3); ctx.stroke(); ctx.restore(); }
+  if (sewn) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#ffe04d'; ctx.lineWidth = 6; ctx.globalAlpha = 1; const step = 62, off = (time * 60) % step; ctx.beginPath(); for (let x = -L; x < L; x += step) { ctx.moveTo(x + off - 13, -19); ctx.lineTo(x + off + 13, 19); } ctx.stroke(); }
+  ctx.restore();
+}
+/** Recorta a la mitad de un lado de la costura, en coordenadas del mundo. */
+export function clipSide(ctx: Ctx, s: { x: number; y: number; a: number }, plus: boolean): void {
+  const L = 6000, c = Math.cos(s.a), n = Math.sin(s.a), d = plus ? L : -L; ctx.beginPath(); ctx.moveTo(s.x - c * L, s.y - n * L); ctx.lineTo(s.x + c * L, s.y + n * L); ctx.lineTo(s.x + c * L - n * d, s.y + n * L + c * d); ctx.lineTo(s.x - c * L - n * d, s.y - n * L + c * d); ctx.closePath(); ctx.clip();
+}
+/** Caída de un jefe: haces de luz, anillos y destellos a lo largo de su cuerpo. `k` va de 0 a 1. */
+export function drawBossFall(ctx: Ctx, f: { x: number; y: number; k: number; pts: readonly P[]; color: string }, low: boolean): void {
+  const e = 1 - (1 - f.k) ** 3; ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  if (!low) for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2 + f.k * 0.7, w = 0.05 + (i % 3) * 0.03, R = 900 * Math.min(1, f.k * 2.4); ctx.globalAlpha = 0.34 * (1 - f.k); ctx.fillStyle = i % 2 ? '#ffffff' : f.color; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x + Math.cos(a - w) * R, f.y + Math.sin(a - w) * R); ctx.lineTo(f.x + Math.cos(a + w) * R, f.y + Math.sin(a + w) * R); ctx.fill(); }
+  for (let i = 0; i < 4; i++) { const z = Math.max(0, e * 1.5 - i * 0.16); if (z <= 0) continue; ctx.globalAlpha = Math.max(0, 1 - z) * 0.9; ctx.strokeStyle = i % 2 ? '#ffffff' : f.color; ctx.lineWidth = 26 * (1 - Math.min(1, z)) + 2; ctx.beginPath(); ctx.arc(f.x, f.y, z * 760, 0, Math.PI * 2); ctx.stroke(); }
+  f.pts.forEach((q, i) => { const z = f.k * 1.7 - i / Math.max(1, f.pts.length) * 0.8; if (z <= 0 || z >= 0.7) return; const r = 20 + z * 120, g = ctx.createRadialGradient(q.x, q.y, 2, q.x, q.y, r); g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, f.color); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 1 - z / 0.7; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill(); });
+  ctx.restore();
+}

@@ -1,4 +1,4 @@
-import { at, body, box, CELL, coreAt, css, disc, frameOf, hash, mix, ribbon, shade, sprite, stamp, taper, TAU, toWorld, WHITE, type Ctx, type Scene, type WorldArt } from './kit';
+import { at, body, box, CELL, coreAt, css, disc, facing, frameOf, hash, mix, ribbon, shade, sprite, stamp, taper, TAU, toWorld, WHITE, type Ctx, type Scene, type WorldArt } from './kit';
 const INK = '#2b1d3f';
 const blob = (ctx: Ctx, x: number, y: number, r: number, seed: number, n = 9, k = 0.16) => { ctx.beginPath(); for (let i = 0; i < n; i++) { const a = TAU * i / n, b = TAU * (i + 1) / n, q = r * (1 - k + hash(seed + i) * k); if (!i) ctx.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q); const m = (a + b) / 2, z = r * (1.12 + hash(seed + i * 3) * k), e = r * (1 - k + hash(seed + (i + 1) % n) * k); ctx.quadraticCurveTo(x + Math.cos(m) * z * 1.12, y + Math.sin(m) * z * 1.12, x + Math.cos(b) * e, y + Math.sin(b) * e); } ctx.closePath(); };
 function cherry(ctx: Ctx, x: number, y: number, r: number, seed: number): void {
@@ -8,6 +8,7 @@ function cherry(ctx: Ctx, x: number, y: number, r: number, seed: number): void {
   for (let i = 0; i < 7; i++) disc(ctx, x + (hash(seed + i * 9) - 0.5) * r * 1.4, y + (hash(seed + i * 4) - 0.5) * r * 1.4, 3.5, '#fff5fa');
 }
 export const anime: WorldArt = {
+  snake: (ctx, s) => dragon(ctx, s),
   bake(ctx, f, v, r) {
     ctx.fillStyle = '#56b98c'; ctx.fillRect(f.l - f.m, f.t - f.m, f.w + f.m * 2, f.h + f.m * 2);
     for (let i = 0; i < 90; i++) { ctx.fillStyle = i % 2 ? '#4aa980' : '#66c796'; blob(ctx, f.l - f.m + r() * (f.w + f.m * 2), f.t - f.m + r() * (f.h + f.m * 2), 30 + r() * 60, i * 11, 7); ctx.fill(); }
@@ -26,6 +27,7 @@ export const anime: WorldArt = {
     const { v, mat, time } = s;
     for (const o of v.obstacles) { const p = toWorld(v, o.x, o.y); stamp(ctx, rock(o.id % 3), p.x, p.y - 4, 64); }
     for (const q of v.foods) { const p = toWorld(v, q.x, q.y), b = Math.sin(time * 5 + q.id); ctx.fillStyle = 'rgba(40,90,70,.28)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 15, 15, 5, 0, 0, TAU); ctx.fill(); at(ctx, p.x, p.y - 4 - b * 3, b * 0.08, () => stamp(ctx, q.rare ? dango() : onigiri(), 0, 0, 66)); }
+    if (s.bare) return;
     dragon(ctx, s);
     // pétalos con el viento
     const f = frameOf(v), n = s.low ? 10 : 24;
@@ -57,7 +59,7 @@ function dragon(ctx: Ctx, s: Scene): void {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.6; ctx.globalAlpha = 0.85; ctx.beginPath(); for (let i = 6; i < n * 0.8; i++) { const q = p[i], r = w(i / (n - 1)) * 0.5; if (i % 26 < 15) ctx.lineTo(q.x - r * 0.7, q.y - r * 0.9); else ctx.moveTo(q.x - r * 0.7, q.y - r * 0.9); } ctx.stroke(); ctx.globalAlpha = 1;
   coreAt(s, n).forEach((c, i) => { const q = p[i]; disc(ctx, q.x, q.y, 9, css(c.accent)); ctx.lineWidth = 3.6; ctx.strokeStyle = INK; ctx.stroke(); disc(ctx, q.x - 2.8, q.y - 3, 3, '#fff'); });
   // cabeza
-  const h = p[0], happy = v.mood > 0.15, worried = v.stall > 0 || v.hurt > 0; let da = v.dir.x < 0 ? Math.PI : v.dir.y ? v.dir.y * Math.PI / 2 : 0;
+  const h = p[0], happy = v.mood > 0.15, worried = v.stall > 0 || v.hurt > 0; let da = facing(v);
   at(ctx, h.x, h.y, da, () => {
     const k = 1.06 + Math.min(0.2, s.stage * 0.03) + (happy ? Math.sin(v.mood * 9) * 0.06 : 0); ctx.scale(k, k); ctx.strokeStyle = INK; ctx.lineWidth = 4.6;
     ctx.fillStyle = light; ctx.beginPath(); ctx.moveTo(-6, -17); for (let i = 0; i < 5; i++) { const y = -17 + i * 8.5; ctx.quadraticCurveTo(-26 - (i % 2) * 7 + Math.sin(time * 5 + i) * 2, y - 2, -32 - (i === 2 ? 8 : 0), y + 1); ctx.quadraticCurveTo(-22, y + 4, -14, y + 6); } ctx.lineTo(-6, 17); ctx.fill(); ctx.stroke();

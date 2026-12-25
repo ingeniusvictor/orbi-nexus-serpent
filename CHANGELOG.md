@@ -6,6 +6,16 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-21 — El multiverso en los cuatro modos (2026-12-25)
+
+- **Añadido (Supervivencia):** cada rival deja su mundo en la arena; los nueve se unen. Vuelve tu última derrota como rival.
+- **Añadido (Red Vital):** cada nodo enciende un mundo y dos mundos se funden al pasar rápido entre ellos.
+- **Añadido (Assault, tras la sala 25):** la Costura parte la sala en dos universos.
+- **Añadido:** Atlas del Multiverso con formas que se ganan jugando, mundo Neón, Ruptura semanal, música por mundo, prólogo y escena de GAIA.
+- **Modificado:** jefes con nombre, entrada, tercera fase y caída propia. Récords separados por dificultad.
+- **Canon (aprobado):** las formas del Atlas valen en todos los modos, solo como apariencia.
+- **Pruebas:** `npm run qa:rv21`. Detalle en `docs/RV21_MULTIVERSO_EN_TODOS_LOS_MODOS.md`. **Pendiente:** teléfono real, audio de oído y dificultad con personas.
+
 ### RV-20 — Mundos de Vital Flow, dificultad y radar (2026-12-25)
 
 - **Corregido (grave):** el Pulso no volvía a habilitarse en pantallas reales. También la regeneración de Hydro y las zonas oscuras dependían del ritmo de cuadros.

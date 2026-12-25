@@ -36,6 +36,7 @@
     "qa:rv16": "node --import tsx --test src/gameplay/rv16.test.ts && npm run qa:rv15",
     "qa:rv17": "node --import tsx --test src/gameplay/rv17.test.ts && npm run qa:rv16",
     "qa:rv18": "node --import tsx --test src/gameplay/rv18.test.ts && npm run qa:rv17",
+    "qa:rv21": "node --import tsx --test src/gameplay/rv21.test.ts && npm run qa:rv20",
     "qa:rv20": "node --import tsx --test src/gameplay/rv20.test.ts && npm run qa:rv19",
     "qa:rv19": "node --import tsx --test src/gameplay/rv19.test.ts && npm run qa:rv18",
     "android": "bash android/build.sh"

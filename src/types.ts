@@ -344,6 +344,8 @@ export interface NexusAssaultRun {
   gaiaSupremeFlashSec?: number;
   /** RV-15: ley del universo elegido tras la sala 25. */
   universe?: import('./gameplay/multiverse').UniverseId;
+  /** RV-21: segundo universo cuando la sala está partida. */
+  second?: import('./gameplay/multiverse').UniverseId;
   enemiesKilled: number;
   upgradesAvailable: AssaultUpgrade[];
   showUpgradeSelection: boolean;
@@ -597,6 +599,8 @@ export interface SurvivalAntiSerpent {
   castTimer?: number;
   pullTimer?: number;
   fallenFrames?: number;
+  /** RV-21: tu otro yo, velocidad según el mundo que pisa y encierro de Viborita. */
+  echo?: boolean; pace?: number; trap?: { id: number; left: number }; trapWait?: number;
 }
 
 export type SurvivalAntiProjectileType =

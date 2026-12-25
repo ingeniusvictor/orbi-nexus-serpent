@@ -67,3 +67,25 @@ export function linkPairs<T extends Foe>(pairs: Pair<T>[]): { alive: Pair<T>[]; 
   }
   return { alive, fall };
 }
+
+/** RV-21 — Costura: la sala se parte en dos universos y una serpiente larga puede estar en ambos. */
+export const PORTAL_DOUBLE = 'costura_', SEAM_SPIN = 0.055, SEAM_SEWN = 1.5, SEAM_FAR = 0.35, SEAM_BOSS = 0.25, SEAM_PRIZE = 2, SEWN_MIN = 3;
+export type Seam = { x: number; y: number; a: number };
+type Pos = { x: number; y: number };
+/** La costura pasa por el centro de la sala y gira despacio: siempre se alcanza y nunca se queda quieta. */
+export const seamAt = (cx: number, cy: number, room: number, seconds: number): Seam => ({ x: cx, y: cy, a: room * 1.9 + seconds * SEAM_SPIN });
+/** Distancia con signo: positiva en el primer universo, negativa en el segundo. */
+export const seamSide = (s: Seam, p: Pos): number => (p.x - s.x) * -Math.sin(s.a) + (p.y - s.y) * Math.cos(s.a);
+export const isSewn = (s: Seam, head: Pos, body: readonly Pos[]): boolean => {
+  let plus = seamSide(s, head) >= 0 ? 1 : 0, minus = 1 - plus; for (const q of body) if (seamSide(s, q) >= 0) plus++; else minus++; return Math.min(plus, minus) >= SEWN_MIN;
+};
+export const seamMirror = (s: Seam, p: Pos): Pos => { const d = seamSide(s, p); return { x: p.x + 2 * d * Math.sin(s.a), y: p.y - 2 * d * Math.cos(s.a) }; };
+/** Cuánto daño entra: cosida la serpiente, todo y más; si no, lo del otro lado casi no se alcanza. */
+export function seamDamage(s: Seam, head: Pos, sewn: boolean, foe: Pos, boss: boolean): number {
+  if (sewn) return SEAM_SEWN; if (boss) return SEAM_BOSS; return seamSide(s, head) * seamSide(s, foe) >= 0 ? 1 : SEAM_FAR;
+}
+export const seamLaw = (s: Seam, p: Pos, one: UniverseId, two: UniverseId): UniverseId => (seamSide(s, p) >= 0 ? one : two);
+/** El tercer portal une dos universos. */
+export function doublePortal(current: UniverseId | undefined, offered: readonly UniverseId[], rng: () => number): [UniverseId, UniverseId] {
+  const pool = (Object.keys(UNIVERSES) as UniverseId[]).map(id => ({ id, k: rng() + (offered.includes(id) ? 0.7 : 0) + (id === current ? 0.3 : 0) })).sort((a, b) => a.k - b.k); return [pool[0].id, pool[1].id];
+}

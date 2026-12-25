@@ -6,15 +6,21 @@ export type Scene = {
   v: Vital; time: number; dt: number; mat: SerpentMaterial; stage: number; cores: SerpentMaterial[]; low: boolean;
   /** Serpiente oficial del juego: la usa Cosmos. */
   official: () => void;
+  /** Solo los obstáculos: así se pinta el segundo mundo de una Ruptura. */
+  bare?: boolean;
 };
 export type Frame = { l: number; t: number; w: number; h: number; m: number };
-export type WorldArt = { bake: (ctx: Ctx, f: Frame, v: Vital, r: () => number) => void; draw: (ctx: Ctx, s: Scene) => void };
+export type WorldArt = { bake: (ctx: Ctx, f: Frame, v: Vital, r: () => number) => void; draw: (ctx: Ctx, s: Scene) => void;
+  /** La serpiente con la forma del mundo, sin nada alrededor. Cosmos no la tiene: usa la oficial. */
+  snake?: (ctx: Ctx, s: Scene) => void };
 export { CELL, css, toWorld }; export type { Cell, Pt, RGB, SerpentMaterial, Vital };
 export const TAU = Math.PI * 2;
 export const frameOf = (v: Vital, m = 420): Frame => ({ l: v.left, t: v.top, w: v.cols * CELL, h: v.rows * CELL, m });
 export const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 export const WHITE: RGB = [255, 255, 255], BLACK: RGB = [8, 6, 16];
-export const body = (v: Vital, gap: number, round = 2): Pt[] => samplePath(pathOf(v), gap, round);
+export const body = (v: Vital, gap: number, round = 2): Pt[] => samplePath(v.free?.line ?? pathOf(v), gap, v.free ? 0 : round);
+/** Hacia dónde mira la cabeza: cuatro direcciones en el tablero, cualquiera fuera de él. */
+export const facing = (v: Vital): number => v.free ? v.free.angle : v.dir.x < 0 ? Math.PI : v.dir.y ? v.dir.y * Math.PI / 2 : 0;
 export const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 export function disc(ctx: Ctx, x: number, y: number, r: number, fill?: string | CanvasGradient): void { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, TAU); if (fill) { ctx.fillStyle = fill; ctx.fill(); } }
 export function box(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }

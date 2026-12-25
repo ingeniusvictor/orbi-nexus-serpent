@@ -111,11 +111,12 @@ export function drawNetworkHud(ctx: Ctx, net: VitalNet, w: number, h: number, ti
   });
   ctx.globalAlpha = 1;
   if (net.giftTimer > 0 && net.lastGift) {
-    const g = GIFTS[net.lastGift]; ctx.globalAlpha = Math.min(1, net.giftTimer);
+    const g = GIFTS[net.lastGift], slim = w < 560, tx = slim ? 16 : w / 2; if (slim) ctx.textAlign = 'left'; // en teléfono, a la izquierda: a la derecha está el Pulso
+    ctx.globalAlpha = Math.min(1, net.giftTimer);
     ctx.font = `italic 900 ${small ? 17 : 24}px "Exo 2", sans-serif`; ctx.fillStyle = css(energyMaterial(net.lastGift).rim);
-    ctx.fillText(net.awakened ? 'LA RED DESPIERTA' : `NODO ${g.name} · ${n} DE 9`, w / 2, y - (small ? 42 : 58));
+    ctx.fillText(net.awakened ? 'LA RED DESPIERTA' : `NODO ${g.name} · ${n} DE 9`, tx, y - (small ? 42 : 58));
     ctx.font = `500 ${small ? 13 : 16}px "Exo 2", sans-serif`; ctx.fillStyle = '#eaf6ff';
-    ctx.fillText(net.awakened ? 'Las nueve energías son GAIA. Los nueve regalos quedan contigo.' : g.gift, w / 2, y - (small ? 24 : 34));
+    ctx.fillText(net.awakened ? slim ? 'Los nueve regalos quedan contigo' : 'Las nueve energías son GAIA. Los nueve regalos quedan contigo.' : g.gift, tx, y - (small ? 24 : 34));
   } else if (net.riding > 0.4) {
     ctx.globalAlpha = net.riding; ctx.font = '700 15px "Exo 2", sans-serif'; ctx.fillStyle = '#c4fbff'; ctx.fillText('CORRIENTE VITAL · +35 % velocidad', w / 2, y - (small ? 24 : 34));
   }

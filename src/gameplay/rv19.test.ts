@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LESSONS, learnedNow, nextLesson, parseLearned, type CoachFacts } from './coach';
 import { plain, say } from '../components/shell/voice';
-const f = (o: Partial<CoachFacts>): CoachFacts => ({ mode: 'nexus_assault', touch: true, travelled: 0, foes: 0, nearest: Infinity, abilityReady: true, abilityUses: 0, kills: 0, cercos: 0, body: 10, room: 1, lit: 0, picks: 0, offer: false, nodeAttacked: false, eaten: 0, ...o });
+const f = (o: Partial<CoachFacts>): CoachFacts => ({ mode: 'nexus_assault', touch: true, travelled: 0, foes: 0, nearest: Infinity, abilityReady: true, abilityUses: 0, worlds: 0, bridges: 0, kills: 0, cercos: 0, body: 10, room: 1, lit: 0, picks: 0, offer: false, nodeAttacked: false, eaten: 0, ...o });
 test('las ayudas salen de a una, en orden, y solo cuando hacen falta', () => {
   assert.equal(nextLesson(f({}), [], [])?.id, 'a_move');
   assert.equal(nextLesson(f({ travelled: 400 }), ['a_move'], [])?.id, undefined, 'sin rivales no se habla de disparar');

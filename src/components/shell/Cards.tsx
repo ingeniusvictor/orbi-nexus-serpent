@@ -1,5 +1,5 @@
 import { Eye, Gauge, HeartPulse, Merge, Plus, Shield, Sparkles, Spline, Swords, type LucideIcon } from 'lucide-react';
-import { UNIVERSES, type UniverseId } from '../../gameplay/multiverse';
+import { PORTAL_DOUBLE, UNIVERSES, type UniverseId } from '../../gameplay/multiverse';
 import { EnergyCoreIcon } from '../SerpentCanvas';
 import { cardInfo, type CardIcon } from './cardText';
 
@@ -14,11 +14,11 @@ export function Cards({ list, grade, seconds, onPick }: { list: Upgrade[]; grade
       <header>{grade && !portal && <p>Sala superada <i data-g={grade}>{grade}</i></p>}<h2>{portal ? 'Elige un universo' : 'Elige una mejora'}</h2></header>
       <div className="cards-row">
         {list.map((u, i) => {
-          const info = cardInfo(u), Icon = ICON[info.icon], uni = portal ? UNIVERSES[u.id!.slice(7) as UniverseId] : null;
+          const info = cardInfo(u), Icon = ICON[info.icon], [one, two] = portal ? u.id!.slice(7).replace(PORTAL_DOUBLE, '').split('_') as UniverseId[] : [], uni = one ? UNIVERSES[one] : null;
           return (
-            <button key={u.id || i} className="orbi-card" data-r={u.rarity} style={{ ['--i' as string]: i, ...(uni ? { ['--k' as string]: uni.color } : {}) }} onClick={() => onPick(u)}>
-              <span className="card-art" aria-hidden="true">{uni ? <b className="card-portal" /> : u.element ? <EnergyCoreIcon element={u.element} size={88} /> : <Icon />}</span>
-              <span className="card-text"><small>{RARE[u.rarity] ?? u.rarity}</small><strong>{info.title}</strong><span>{info.text}</span></span>
+            <button key={u.id || i} className="orbi-card" data-r={u.rarity} style={{ ['--i' as string]: i, ...(uni ? { ['--k' as string]: uni.color, ['--k2' as string]: two ? UNIVERSES[two].color : uni.color } : {}) }} onClick={() => onPick(u)}>
+              <span className="card-art" aria-hidden="true">{uni ? <b className="card-portal" data-two={Boolean(two)} /> : u.element ? <EnergyCoreIcon element={u.element} size={88} /> : <Icon />}</span>
+              <span className="card-text"><small>{two ? 'Dos universos' : uni ? 'Universo' : RARE[u.rarity] ?? u.rarity}</small><strong>{info.title}</strong><span>{info.text}</span></span>
             </button>
           );
         })}

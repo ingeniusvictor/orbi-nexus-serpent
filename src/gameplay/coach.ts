@@ -1,7 +1,7 @@
 /** RV-19 — Aprender jugando: una frase cada vez, cuando hace falta, y desaparece al hacerlo. */
 export type CoachFacts = {
   mode: string; touch: boolean; travelled: number; foes: number; nearest: number; abilityReady: boolean; abilityUses: number;
-  kills: number; cercos: number; body: number; room: number; lit: number; picks: number; offer: boolean; nodeAttacked: boolean; eaten: number;
+  kills: number; cercos: number; body: number; room: number; lit: number; /** mundos en la arena y si estás dentro de uno */ worlds: number; bridges: number; picks: number; offer: boolean; nodeAttacked: boolean; eaten: number;
 };
 export type Lesson = { id: string; mode: string; text: string; keys?: string; when: (f: CoachFacts) => boolean; done: (f: CoachFacts) => boolean };
 const always = () => true;
@@ -17,6 +17,8 @@ export const LESSONS: Lesson[] = [
   { id: 's_move', mode: 'infinite', text: 'Apoya el pulgar donde quieras y arrastra', keys: 'Muévete con el mouse o con WASD', when: always, done: f => f.travelled > 260 },
   { id: 's_pick', mode: 'infinite', text: 'Toca una ofrenda para quedártela', when: f => f.offer, done: f => f.picks >= 1 },
   { id: 's_crash', mode: 'infinite', text: 'Crúzate delante: si choca contra tu cuerpo, estalla', when: f => f.nearest < 520, done: f => f.kills >= 1 },
+  { id: 's_world', mode: 'infinite', text: 'Cada rival deja su mundo. Junta los nueve en la arena', when: f => f.worlds >= 1, done: f => f.worlds >= 3 },
+  { id: 'v_bridge', mode: 'demo', text: 'Pasa rápido de un mundo a otro: sus reglas se mezclan', when: f => f.lit >= 2, done: f => f.bridges >= 1 },
   { id: 'f_turn', mode: 'vital_flow', text: 'Desliza el dedo hacia donde quieres girar', keys: 'Gira con las flechas o con WASD', when: always, done: f => f.eaten >= 1 },
   { id: 'f_portal', mode: 'vital_flow', text: 'Sigue comiendo: cuando llenes la barra se abre un portal', when: always, done: f => f.eaten >= 5 }
 ];

@@ -1,9 +1,9 @@
 import { WORLDS, WORLD_IDS, type Vital, type WorldId } from '../sim';
-import { anime } from './anime'; import { bloques } from './bloques'; import { cosmos } from './cosmos'; import { cristal } from './cristal'; import { magma } from './magma'; import { oceano } from './oceano'; import { retro } from './retro'; import { tinta } from './tinta';
+import { anime } from './anime'; import { bloques } from './bloques'; import { cosmos } from './cosmos'; import { cristal } from './cristal'; import { magma } from './magma'; import { oceano } from './oceano'; import { retro } from './retro'; import { tinta } from './tinta'; import { neon } from './neon';
 import { at, disc, frameOf, glow, hash, TAU, toWorld, type Ctx, type RGB, type Scene, type WorldArt } from './kit';
 import { hexToRgb } from '../../render/serpent/materials';
 export type { Scene } from './kit';
-const ART: Record<WorldId, WorldArt> = { bloques, anime, oceano, cosmos, magma, cristal, tinta, retro };
+export const ART: Record<WorldId, WorldArt> = { bloques, anime, oceano, cosmos, magma, cristal, tinta, neon, retro };
 const M = 420;
 /** Fondos ya pintados. El del mundo actual va en detalle; los de los portales, en miniatura. */
 export class Worlds {
@@ -22,12 +22,24 @@ export class Worlds {
   private peek(id: WorldId): HTMLCanvasElement | undefined { return this.small.get(id); }
   clear(): void { this.big.clear(); this.small.clear(); this.queue = []; }
   private scene(ctx: Ctx, id: WorldId, s: Scene, density: number): void { const f = frameOf(s.v, M); ctx.drawImage(this.ground(id, s.v, density), f.l - M, f.t - M, f.w + M * 2, f.h + M * 2); }
+  /** Ruptura: el segundo mundo asoma por una grieta en diagonal que respira. */
+  private torn(ctx: Ctx, s: Scene, density: number): void {
+    const v = s.v, f = frameOf(v), N = 16, line: [number, number][] = []; for (let i = 0; i <= N; i++) { const k = i / N; line.push([f.l - 30 + (f.w + 60) * k + (hash(i * 3.3) - 0.5) * 34, f.t + f.h * (0.78 - 0.56 * k) + (hash(i * 7.1) - 0.5) * 46 + Math.sin(s.time * 0.9 + i) * 7]); }
+    const path = (g: Ctx) => { g.beginPath(); line.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); };
+    ctx.save(); path(ctx); ctx.lineTo(f.l + f.w + M, f.t + f.h + M); ctx.lineTo(f.l - M, f.t + f.h + M); ctx.closePath(); ctx.clip(); this.scene(ctx, v.blend!, s, density); ctx.restore();
+    const c = hexToRgb(WORLDS[v.blend!].color); ctx.save(); ctx.lineJoin = 'round'; for (const [w, a] of [[22, 0.22], [9, 0.55], [3, 1]]) { ctx.lineWidth = w; ctx.strokeStyle = w === 3 ? '#fff' : `rgba(${c.join(',')},${a})`; path(ctx); ctx.stroke(); } ctx.restore();
+  }
+  private actors(ctx: Ctx, s: Scene): void {
+    const v = s.v; if (!v.blend) { ART[v.world].draw(ctx, s); return; }
+    const only = (w: WorldId, foods: Vital['foods']): Vital => ({ ...v, world: w, foods, obstacles: v.obstacles.filter(o => o.of === w), jellies: w === 'oceano' ? v.jellies : [], currents: w === 'oceano' ? v.currents : [], hole: w === 'cosmos' ? v.hole : null });
+    ART[v.blend].draw(ctx, { ...s, v: only(v.blend, []), bare: true }); ART[v.world].draw(ctx, { ...s, v: only(v.world, v.foods) });
+  }
   /** `reveal` 0–1: cuánto se ha abierto el mundo nuevo desde el portal. */
   draw(ctx: Ctx, s: Scene, density: number, reveal: number, cx: number, cy: number): void {
     const v = s.v, f = frameOf(v, M), R = reveal ** 1.7 * Math.hypot(f.w, f.h) * 1.25;
     this.queue.shift()?.();
     if (reveal < 1 && v.from) { this.scene(ctx, v.from, s, density); ctx.save(); disc(ctx, cx, cy, R); ctx.clip(); }
-    this.scene(ctx, v.world, s, density); portals(ctx, s, id => this.peek(id)); ART[v.world].draw(ctx, s); names(ctx, s);
+    this.scene(ctx, v.world, s, density); if (v.blend) this.torn(ctx, s, density); portals(ctx, s, id => this.peek(id)); this.actors(ctx, s); names(ctx, s);
     if (reveal < 1 && v.from) {
       ctx.restore(); const c = hexToRgb(WORLDS[v.world].color); ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (const [w, a] of [[46, 0.25], [16, 0.7], [5, 1]]) { ctx.strokeStyle = `rgba(${c.join(',')},${a * (1 - reveal * 0.6)})`; ctx.lineWidth = w; disc(ctx, cx, cy, R); ctx.stroke(); } ctx.restore();
     }

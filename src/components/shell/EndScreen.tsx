@@ -5,8 +5,8 @@ import { modeOf } from './modes';
 
 export type Fact = { label: string; value: string; record?: boolean };
 /** Un solo final para todos los modos: qué pasó, tu marca y volver a jugar. */
-export function EndScreen({ mode, won, title, reason, score, record, facts, cores, grades, first, onAgain, onSerpent, onMenu, extra }: {
-  mode: string; won?: boolean; title: string; reason: string; score: number; record: boolean; facts: Fact[]; cores?: string[]; grades?: string[];
+export function EndScreen({ mode, level, won, title, reason, score, record, facts, cores, grades, first, onAgain, onSerpent, onMenu, extra }: {
+  mode: string; level?: string; won?: boolean; title: string; reason: string; score: number; record: boolean; facts: Fact[]; cores?: string[]; grades?: string[];
   first?: { label: string; note: string; go: () => void }; onAgain: () => void; onSerpent: () => void; onMenu: () => void; extra?: ReactNode;
 }) {
   const m = modeOf(mode), [shown, setShown] = useState(0);
@@ -21,7 +21,7 @@ export function EndScreen({ mode, won, title, reason, score, record, facts, core
     <section className="shell end" data-won={won} style={{ ['--c' as string]: m.color }} aria-label="Fin de la partida">
       <img className="end-art" src={m.art} alt="" aria-hidden="true" style={{ objectPosition: m.focus }} />
       <div className="end-body">
-        <h2>{title}</h2><p className="end-reason">{reason}</p>
+        <h2>{title}</h2><p className="end-reason">{reason}{level && ` Dificultad ${level.toLowerCase()}.`}</p>
         <p className="end-score"><span className="sr-only">Puntos </span>{shown.toLocaleString('es-CL')}{record && <em>¡Nuevo récord!</em>}</p>
         <dl className="end-facts">{facts.map(f => <div key={f.label}><dt>{f.label}</dt><dd data-record={f.record}>{f.value}</dd></div>)}</dl>
         {cores && cores.length > 0 && <div className="end-cores" role="img" aria-label={`Núcleos reunidos: ${cores.join(', ')}`}>{cores.map((c, i) => <EnergyCoreIcon key={i} element={c} size={38} />)}</div>}

@@ -2,18 +2,19 @@ import { ArrowLeft, Play } from 'lucide-react';
 import type { GuardianId, GuardianTheme } from '../../types';
 import { haptics } from '../../platform/phone';
 import { EnergyCoreIcon, GuardianSerpentCanvas } from '../SerpentCanvas';
+import { DIFFICULTIES, difficultyOf, type DifficultyId } from '../../gameplay/difficulty';
 import { modeOf } from './modes';
 
 const short = (t: GuardianTheme) => t.name.replace(/^Orbi /i, '');
 /** Elegir serpiente: el mismo motor que la partida, a pantalla completa. */
-export function Hangar({ mode, themes, selected, onSelect, onBack, onPlay }: {
-  mode: string; themes: Record<GuardianId, GuardianTheme>; selected: GuardianId; onSelect: (g: GuardianId) => void; onBack: () => void; onPlay: () => void;
+export function Hangar({ level, onLevel, mode, themes, selected, onSelect, onBack, onPlay }: {
+  level: DifficultyId; onLevel: (d: DifficultyId) => void; mode: string; themes: Record<GuardianId, GuardianTheme>; selected: GuardianId; onSelect: (g: GuardianId) => void; onBack: () => void; onPlay: () => void;
 }) {
   const t = themes[selected];
   return (
     <section className="shell hangar" style={{ ['--c' as string]: t.primaryColor }} aria-label="Elegir serpiente">
       <img className="hangar-vortex" src={`${import.meta.env.BASE_URL}assets/shell/vortice.webp`} alt="" aria-hidden="true" />
-      <div className="shell-top"><button className="icon-btn" aria-label="Volver" onClick={onBack}><ArrowLeft /></button><p className="shell-where">{modeOf(mode).name}</p></div>
+      <div className="shell-top"><button className="icon-btn" aria-label="Volver" onClick={onBack}><ArrowLeft /></button><p className="shell-where"><small>{modeOf(mode).name}</small>Elige tu serpiente</p></div>
       <div className="hangar-stage"><GuardianSerpentCanvas guardianId={selected} className="hangar-serpent" /></div>
       <div className="hangar-info">
         <h2>{short(t)}</h2><p className="hangar-element">{t.element}</p>
@@ -26,7 +27,11 @@ export function Hangar({ mode, themes, selected, onSelect, onBack, onPlay }: {
           </button>
         ))}
       </div>
-      <button className="cta cta-big hangar-go" onClick={onPlay}><Play /><span>Entrar</span></button>
+      <div className="hangar-end">
+        <div className="level" role="radiogroup" aria-label="Dificultad">{DIFFICULTIES.map(d => <button key={d.id} role="radio" aria-checked={d.id === level} data-level={d.id} onClick={() => { onLevel(d.id); haptics.bite(); }}>{d.name}</button>)}</div>
+        <p className="level-note">{difficultyOf(level).text}</p>
+        <button className="cta cta-big hangar-go" onClick={onPlay}><Play /><span>Jugar</span></button>
+      </div>
     </section>
   );
 }

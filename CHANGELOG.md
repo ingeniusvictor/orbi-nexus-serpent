@@ -6,6 +6,16 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 
 ## [Sin publicar] — rama develop
 
+### RV-20 — Mundos de Vital Flow, dificultad y radar (2026-12-25)
+
+- **Corregido (grave):** el Pulso no volvía a habilitarse en pantallas reales. También la regeneración de Hydro y las zonas oscuras dependían del ritmo de cuadros.
+- **Añadido:** radar de esquina en Assault, Red Vital y Supervivencia.
+- **Añadido:** dificultad Fácil, Normal y Difícil para los cuatro modos. El desafío diario sigue en Normal.
+- **Añadido (Vital Flow):** ocho mundos conectados por portales; cada uno cambia escenario, obstáculos, regla y forma de la serpiente.
+- **Modificado:** los cuatro modos se ven a la vez y se eligen con un toque.
+- **Reemplazado:** el inicio de pantalla antigua de Vital Flow pasa a ser el mundo Viborita.
+- **Pruebas:** `npm run qa:rv20`. Detalle en `docs/RV20_MUNDOS_DIFICULTAD_Y_RADAR.md`. **Pendiente:** teléfono real, sonido de oído y dificultad con jugadores.
+
 ### RV-19 — Portada, pantalla completa y app Android (2026-12-25)
 
 - **Añadido:** portada viva con arte 3D propio, selector de modos a pantalla completa, entrada por modo, elección de serpiente, cartas y finales nuevos.

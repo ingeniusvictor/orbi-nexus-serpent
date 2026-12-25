@@ -16,7 +16,9 @@ export const LESSONS: Lesson[] = [
   { id: 'v_guard', mode: 'demo', text: 'Atacan un nodo tuyo: vuelve a defenderlo', when: f => f.nodeAttacked, done: f => f.kills >= 1 },
   { id: 's_move', mode: 'infinite', text: 'Apoya el pulgar donde quieras y arrastra', keys: 'Muévete con el mouse o con WASD', when: always, done: f => f.travelled > 260 },
   { id: 's_pick', mode: 'infinite', text: 'Toca una ofrenda para quedártela', when: f => f.offer, done: f => f.picks >= 1 },
-  { id: 's_crash', mode: 'infinite', text: 'Crúzate delante: si choca contra tu cuerpo, estalla', when: f => f.nearest < 520, done: f => f.kills >= 1 }
+  { id: 's_crash', mode: 'infinite', text: 'Crúzate delante: si choca contra tu cuerpo, estalla', when: f => f.nearest < 520, done: f => f.kills >= 1 },
+  { id: 'f_turn', mode: 'vital_flow', text: 'Desliza el dedo hacia donde quieres girar', keys: 'Gira con las flechas o con WASD', when: always, done: f => f.eaten >= 1 },
+  { id: 'f_portal', mode: 'vital_flow', text: 'Sigue comiendo: cuando llenes la barra se abre un portal', when: always, done: f => f.eaten >= 5 }
 ];
 export const LESSON_SECONDS = 11;
 /** Lección que toca mostrar. `skipped` son las que ya se mostraron lo suficiente en esta partida. */

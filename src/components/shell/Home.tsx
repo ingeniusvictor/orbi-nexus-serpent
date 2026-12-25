@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, Play, Settings, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Play, Settings, X } from 'lucide-react';
 import version from '../../../version.json';
 import type { Daily, DailyResult } from '../../gameplay/daily';
 import { haptics } from '../../platform/phone';
@@ -30,34 +30,27 @@ export const Switches = ({ toggles }: { toggles: Toggle[] }) => (
   </div>
 );
 
-/** Selector de modo: en vertical, un modo por pantalla; en horizontal, los cuatro lado a lado. */
-function Modes({ wide, start, best, onBack, onPick }: { wide: boolean; start: PlayMode; best: Record<PlayMode, string>; onBack: () => void; onPick: (m: PlayMode) => void }) {
-  const [at, setAt] = useState(Math.max(0, MODES.findIndex(m => m.id === start)));
-  const rail = useRef<HTMLDivElement>(null);
-  useEffect(() => { const r = rail.current; if (r && !wide) r.scrollLeft = at * r.clientWidth; /* solo al abrir o girar */ }, [wide]); // eslint-disable-line react-hooks/exhaustive-deps
-  const go = (i: number) => { setAt(i); if (!wide) rail.current?.scrollTo({ left: i * rail.current.clientWidth, behavior: 'smooth' }); };
+/** Selector de modo: los cuatro a la vista. Un toque elige; no hay nada que deslizar ni confirmar. */
+function Modes({ last, best, onBack, onPick }: { last: PlayMode; best: Record<PlayMode, string>; onBack: () => void; onPick: (m: PlayMode) => void }) {
   return (
-    <section className="modes" data-wide={wide} aria-label="Elegir modo">
-      <div className="modes-rail" ref={rail} onScroll={e => { if (!wide) { const r = e.currentTarget, i = Math.round(r.scrollLeft / r.clientWidth); if (i !== at) { setAt(i); haptics.bite(); } } }}>
-        {MODES.map((m, i) => (
-          <article key={m.id} className="mode" data-on={i === at} style={{ ['--c' as string]: m.color }} onClick={() => { if (wide && i !== at) { setAt(i); haptics.bite(); } }}>
-            <img src={m.art} alt="" style={{ objectPosition: m.focus }} />
-            <div className="mode-text">
-              <h2>{m.name}</h2>
-              <div className="mode-more"><p>{m.line}</p>{best[m.id] && <p className="mode-best">{best[m.id]}</p>}
-                <button className="cta" tabIndex={i === at ? 0 : -1} onClick={e => { e.stopPropagation(); onPick(m.id); }}><Play />Elegir</button></div>
-            </div>
-          </article>
+    <section className="modes" aria-label="Elegir modo">
+      <header><Icon label="Volver" onClick={onBack}><ArrowLeft /></Icon><h2>Elige un modo</h2></header>
+      <div className="modes-list">
+        {MODES.map(m => (
+          <button key={m.id} className="mode" style={{ ['--c' as string]: m.color, ['--strip' as string]: m.strip, ['--focus' as string]: m.focus }} onClick={() => { haptics.bite(); onPick(m.id); }}>
+            <img src={m.art} alt="" />
+            <span className="mode-text"><strong>{m.name}</strong><span>{m.line}</span>{best[m.id] && <em>{best[m.id]}</em>}</span>
+            {m.id === last && <span className="mode-last">Último</span>}
+            <ChevronRight className="mode-go" aria-hidden="true" />
+          </button>
         ))}
       </div>
-      <div className="shell-top"><Icon label="Volver" onClick={onBack}><ArrowLeft /></Icon></div>
-      {!wide && <div className="dots">{MODES.map((m, i) => <button key={m.id} aria-label={m.name} aria-current={i === at} onClick={() => go(i)} />)}</div>}
     </section>
   );
 }
 
 export type HomeProps = {
-  wide: boolean; last: { mode: PlayMode; guardian: string }; best: Record<PlayMode, string>;
+  wide: boolean; level: string; last: { mode: PlayMode; guardian: string }; best: Record<PlayMode, string>;
   daily: Daily; dailyBest?: DailyResult; dailyTries: number; toggles: Toggle[];
   view: 'cover' | 'modes'; setView: (v: 'cover' | 'modes') => void;
   sheet: null | 'daily' | 'settings'; setSheet: (s: null | 'daily' | 'settings') => void;
@@ -73,7 +66,7 @@ export function Home(p: HomeProps) {
   });
   return (
     <div className="shell home">
-      {p.view === 'modes' ? <Modes wide={p.wide} start={p.last.mode} best={p.best} onBack={() => p.setView('cover')} onPick={p.onPick} /> : <>
+      {p.view === 'modes' ? <Modes last={p.last.mode} best={p.best} onBack={() => p.setView('cover')} onPick={p.onPick} /> : <>
         <Cover wide={p.wide} />
         <div className="shell-top home-top">
           {!p.wide && <span className="home-version">Versión {version.name}</span>}
@@ -83,9 +76,9 @@ export function Home(p: HomeProps) {
         <div className="home-body" data-wide={p.wide}>
           <Logo />
           <div className="home-actions">
-            <button className="cta cta-big" onClick={p.onPlay}><Play /><span>Jugar<small>{mode.name} con {p.last.guardian}</small></span></button>
+            <button className="cta cta-big" onClick={p.onPlay}><Play /><span>Jugar<small>{mode.name} con {p.last.guardian}, {p.level.toLowerCase()}</small></span></button>
             <div className="home-row">
-              <button className="ghost" onClick={() => p.setView('modes')}>Modos</button>
+              <button className="ghost" onClick={() => p.setView('modes')}>Elegir modo</button>
               <button className="ghost ghost-day" onClick={() => p.setSheet('daily')}><CalendarDays />Desafío del día</button>
             </div>
           </div>

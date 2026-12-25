@@ -105,43 +105,6 @@ export function drawHole(ctx: Ctx, h: Hole, time: number, low: boolean): void {
 }
 
 const LCD = { back: '#aebb6e', cell: '#a3b163', ink: '#27331a', soft: '#5d6d38' };
-/** La primera viborita: pantalla monocroma de bloques, dibujada desde la partida real. */
-export function drawPixelMemory(ctx: Ctx, o: {
-  bounds: { left: number; top: number; width: number; height: number };
-  head: P; segments: readonly P[]; pickups: readonly P[]; angle: number; time: number; margin: number; collected: number; goal: number;
-}): void {
-  const { left, top, width, height } = o.bounds, C = 26, m = o.margin;
-  ctx.save();
-  ctx.fillStyle = LCD.back; ctx.fillRect(left - m, top - m, width + m * 2, height + m * 2);
-  ctx.fillStyle = LCD.cell;
-  for (let x = left; x < left + width; x += C) ctx.fillRect(x, top, 1.5, height);
-  for (let y = top; y < top + height; y += C) ctx.fillRect(left, y, width, 1.5);
-  const cell = (p: P): P => ({ x: left + Math.floor((p.x - left) / C) * C, y: top + Math.floor((p.y - top) / C) * C });
-  const block = (c: P, inset = 1.5) => ctx.fillRect(c.x + inset, c.y + inset, C - inset * 2, C - inset * 2);
-  ctx.fillStyle = LCD.ink;
-  for (let x = left - C; x <= left + width; x += C) { ctx.fillRect(x + 1.5, top - C + 1.5, C - 3, C - 3); ctx.fillRect(x + 1.5, top + height + 1.5, C - 3, C - 3); }
-  for (let y = top; y < top + height; y += C) { ctx.fillRect(left - C + 1.5, y + 1.5, C - 3, C - 3); ctx.fillRect(left + width + 1.5, y + 1.5, C - 3, C - 3); }
-  // Comida: cruz de cuatro cuadros que parpadea.
-  o.pickups.forEach(p => {
-    const c = cell(p), u = C / 3;
-    if (Math.sin(o.time * 7) < -0.55) return;
-    for (const [i, j] of [[1, 0], [0, 1], [2, 1], [1, 2]]) ctx.fillRect(c.x + i * u + 1, c.y + j * u + 1, u - 2, u - 2);
-  });
-  const seen = new Set<string>();
-  for (const s of o.segments) { const c = cell(s), k = c.x + ',' + c.y; if (!seen.has(k)) { seen.add(k); block(c); } }
-  const h = cell(o.head);
-  block(h, 0);
-  ctx.fillStyle = LCD.back;
-  const dx = Math.round(Math.cos(o.angle)), dy = Math.round(Math.sin(o.angle));
-  ctx.fillRect(h.x + C / 2 + dx * 4 - dy * 5 - 2.5, h.y + C / 2 + dy * 4 + dx * 5 - 2.5, 5, 5);
-  ctx.fillRect(h.x + C / 2 + dx * 4 + dy * 5 - 2.5, h.y + C / 2 + dy * 4 - dx * 5 - 2.5, 5, 5);
-  // Progreso hacia el despertar.
-  const x0 = left + width / 2 - (o.goal * 34) / 2, y0 = top + height - 62;
-  for (let i = 0; i < o.goal; i++) { ctx.fillStyle = i < o.collected ? LCD.ink : LCD.soft; ctx.globalAlpha = i < o.collected ? 1 : 0.35; ctx.fillRect(x0 + i * 34 + 4, y0, 24, 24); }
-  ctx.globalAlpha = 1; ctx.fillStyle = LCD.ink; ctx.font = 'italic 900 20px "Exo 2", sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('DESPIERTA LA RED', left + width / 2, y0 - 16);
-  ctx.restore();
-}
 
 /** Universo Memoria: los rivales se leen como lo que fueron, serpientes de bloques. */
 export function drawPixelFoes(ctx: Ctx, foes: readonly any[], chains: ReadonlyMap<string, { chain: { points: readonly P[] } }>): void {

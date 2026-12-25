@@ -19436,7 +19436,7 @@ export default function NexusSerpentDemo() {
   const choosingUpgrade = gameState === 'PLAYING' && gameMode === 'nexus_assault' && Boolean(run && (run.run?.status === 'upgrade_selection' || run.showUpgradePanel));
   const detailedHud = phone === 'none' && !isTouchDevice && hudMode === 'full';
   const phoneFacts = () => {
-    const core = stateRef.current, clock = `${Math.floor(core.timeElapsed / 60)}:${String(Math.floor(core.timeElapsed % 60)).padStart(2, '0')}`;
+    const core = stateRef.current, clock = mmss(gameMode === 'vital_flow' ? core.vitalFlow?.elapsedTime ?? 0 : core.timeElapsed);
     const score = { label: 'Puntos', value: Math.round(stats.score).toLocaleString('es-CL') };
     if (gameMode === 'nexus_assault') return [{ label: 'Sala', value: `Sala ${run?.roomIndex ?? 1}` }, score];
     if (gameMode === 'demo') return [{ label: 'Nodos', value: `${litCount(core.vitalNet)} de 9 nodos` }, score];

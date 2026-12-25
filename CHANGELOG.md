@@ -13,7 +13,7 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 - **Añadido:** ayudas de una frase que aparecen cuando hacen falta y se retiran al aprenderlas.
 - **Modificado:** un solo HUD limpio; avisos y cartas en lenguaje claro, con los mismos números.
 - **Eliminado:** textos de demo, ventanas técnicas y el botón apagado de compra futura.
-- **Corregido:** saltar la entrada no terminaba de iniciar la sala; avisos encimados sobre la serpiente.
+- **Corregido:** un cuadro perdido al dibujar la serpiente con reloj real; el tiempo de Vital Flow marcaba 0:00; saltar la entrada no terminaba de iniciar la sala; avisos encimados sobre la serpiente.
 - **Pruebas:** `npm run qa:rv19`. Detalle en `docs/RV19_PORTADA_Y_ANDROID.md`. **Pendiente:** teléfono real, sonido de oído y dificultad con jugadores.
 
 ### RV-18 — Teléfono, base instalable y dos universos (2026-12-25)

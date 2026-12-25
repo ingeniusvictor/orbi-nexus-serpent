@@ -122,7 +122,8 @@ export function drawSerpent(ctx: CanvasRenderingContext2D, o: SerpentDraw): void
   if (!low && o.material.kind !== 'blackout') {
     ctx.globalCompositeOperation = 'lighter';
     for (let k = 0; k < 2; k++) {
-      const i = Math.floor(((o.time * 0.32 + k * 0.5) % 1) * (n - 1)), r = width(i) * 1.7;
+      const turn = o.time * 0.32 + k * 0.5; // un reloj apenas negativo en el primer cuadro no debe salirse del cuerpo
+      const i = Math.min(n - 1, Math.floor((turn - Math.floor(turn)) * (n - 1))) || 0, r = width(i) * 1.7;
       ctx.setTransform(M); ctx.globalAlpha = base * 0.5;
       ctx.drawImage(parts.glow, spine[i].x - r, spine[i].y - r, r * 2, r * 2);
     }

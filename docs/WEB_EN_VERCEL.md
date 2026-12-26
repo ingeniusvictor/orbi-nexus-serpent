@@ -1,5 +1,7 @@
 # Versión web en Vercel
 
+Dirección: **https://orbi-nexus-serpent.vercel.app** · proyecto `orbi4/orbi-nexus-serpent` (plan gratuito), conectado a este repositorio.
+
 Orden de trabajo pedido por Victor (2026-12-25): **primero se valida en la web; cuando él la aprueba, se arma la versión Android.**
 
 - Vercel publica la rama **`web`**. `main` y `develop` no se tocan.
@@ -9,3 +11,4 @@ Orden de trabajo pedido por Victor (2026-12-25): **primero se valida en la web; 
 - `public/sw.js`: los archivos con huella salen de la copia guardada; los demás se piden primero a la red, y la copia queda para jugar sin conexión.
 - Los récords viven en cada navegador: los de la web y los de la app Android son independientes.
 - Ajuste del proyecto en Vercel: Settings → Environments → Production → Branch Tracking → `web`.
+- Victor autorizó (2026-12-25) publicar siempre en la web los avances probados, sin preguntarle cada vez. Google Play sigue necesitando su visto bueno.

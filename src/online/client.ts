@@ -34,8 +34,8 @@ export class DuelClient {
   leave(): void { this.bye = true; this.put({ t: 'bye' }); this.wire?.close(); this.spare?.close(); this.wire = this.spare = null; this.status = 'cerrada'; }
   private take(m: ServerMessage): void {
     if (m.t === 'err') { // Con más de un servidor encendido, la sala puede estar en el de al lado: se vuelve a tocar la puerta.
-      if (m.why === 'no-existe' && this.tries < 6) { const w = this.wire; this.wire = null; this.seated = false; w?.close(); this.again(); return; } this.error = m.why; this.wire?.close(); this.status = 'cerrada'; this.onChange(); return; }
-    if (m.t === 'pong') { const p = this.now() * 1000 - m.n; this.ping = this.ping ? this.ping * 0.7 + p * 0.3 : p; this.pings.push(p); if (this.pings.length > 60) this.pings.shift(); return; }
+      if (m.why === 'no-existe' && this.tries < 6) { const w = this.wire; this.wire = null; this.seated = false; w?.close(); this.again(); return; } this.error = m.why === 'no-existe' && this.entered ? 'perdida' : m.why; this.wire?.close(); this.status = 'cerrada'; this.onChange(); return; }
+    if (m.t === 'pong') { const p = this.now() * 1000 - m.n; this.pings.push(p); if (this.pings.length > 60) this.pings.shift(); const near = this.pings.slice(-7).sort((a, b) => a - b); this.ping = near[near.length >> 1]; /* la mediana: un tropiezo suelto no asusta */ return; }
     if (m.t === 'room') { this.you = m.you; this.host = m.host; this.phase = m.phase; this.bots = m.bots; this.seats = m.seats; this.status = 'sala'; this.entered = this.seated = true; this.tries = 0; this.onChange(); return; }
     if (m.t === 'start') { this.reset(); this.onChange(); return; }
     if (m.t === 'end') { this.phase = 'end'; this.rank = m.rank; this.draw = m.draw; this.onChange(); return; }

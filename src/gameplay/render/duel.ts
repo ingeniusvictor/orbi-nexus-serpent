@@ -8,7 +8,7 @@ import { drawForm } from './worldField';
 const BOX = { x: 0, y: 0, w: ARENA.w, h: ARENA.h }, M = 560;
 type Spark = { x: number; y: number; vx: number; vy: number; t: number; c: string }; type Pop = { x: number; y: number; t: number; text: string; c: string };
 export class DuelStage {
-  private sparks: Spark[] = []; private pops: Pop[] = []; private rings: { x: number; y: number; t: number; c: string }[] = []; private cam: Pt | null = null; shake = 0;
+  private sparks: Spark[] = []; private pops: Pop[] = []; private rings: { x: number; y: number; t: number; c: string }[] = []; private cam: Pt | null = null; /** centro de lo que se ve */ at: Pt = { x: 0, y: 0 }; shake = 0;
   warm(): void { riftGround({ id: 'neon', box: BOX }); }
   /** Celebra lo que pasó. No decide nada. */
   note(n: DuelNote, c: DuelClient): void {
@@ -20,7 +20,9 @@ export class DuelStage {
   private burst(x: number, y: number, c: string, n: number): void { for (let i = 0; i < n && this.sparks.length < 160; i++) { const a = Math.random() * TAU, v = 60 + Math.random() * 300; this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, c }); } }
   draw(ctx: Ctx, c: DuelClient, w: number, h: number, zoom: number, time: number, dt: number, low: boolean): void {
     const mine = c.mine(), dead = c.me.dead > 0, k = dead ? 0.05 : 0.35; this.cam ??= { x: mine.x, y: mine.y }; const jump = Math.hypot(mine.x - this.cam.x, mine.y - this.cam.y); if (jump > 500) this.cam = { x: mine.x, y: mine.y }; const e = 1 - (1 - k) ** (dt * 60); this.cam.x += (mine.x - this.cam.x) * e; this.cam.y += (mine.y - this.cam.y) * e; this.shake = Math.max(0, this.shake - dt * 3.2);
-    const sx = Math.sin(time * 71) * this.shake * 7, sy = Math.cos(time * 83) * this.shake * 7; ctx.save(); ctx.fillStyle = '#080312'; ctx.fillRect(0, 0, w, h); ctx.translate(w / 2 + sx, h / 2 + sy); ctx.scale(zoom, zoom); ctx.translate(-this.cam.x, -this.cam.y); ctx.drawImage(riftGround({ id: 'neon', box: BOX }), -M, -M, ARENA.w + M * 2, ARENA.h + M * 2);
+    // Cerca del borde la cámara se queda dentro: la pantalla muestra arena, no vacío.
+    const hold = (v: number, size: number, view: number) => { const m = view / 2 - Math.min(150, view * 0.2); return m * 2 >= size ? size / 2 : Math.max(m, Math.min(size - m, v)); }, cx = hold(this.cam.x, ARENA.w, w / zoom), cy = hold(this.cam.y, ARENA.h, h / zoom); this.at = { x: cx, y: cy };
+    const sx = Math.sin(time * 71) * this.shake * 7, sy = Math.cos(time * 83) * this.shake * 7; ctx.save(); ctx.fillStyle = '#080312'; ctx.fillRect(0, 0, w, h); ctx.translate(w / 2 + sx, h / 2 + sy); ctx.scale(zoom, zoom); ctx.translate(-cx, -cy); ctx.drawImage(riftGround({ id: 'neon', box: BOX }), -M, -M, ARENA.w + M * 2, ARENA.h + M * 2);
     for (const l of c.lights) { const z = 1 + Math.sin(time * 5 + l.id) * 0.14; glow(ctx, l.x, l.y, 34, [255, 240, 150], 0.7); star(ctx, l.x, l.y, 9 * z, time + l.id, '#fff9d0', '#7a5a00'); }
     const others = c.others(), lead = Math.max(0, ...c.scores.values());
     for (const o of others) if (!o.dead) trail(ctx, [...o.trail, o], css(energyMaterial(this.energy(c, o.id)).accent), 13, low);
@@ -40,6 +42,6 @@ export class DuelStage {
     const s = c.seats.find(q => q.id === o.id); if (s) { label(ctx, s.name, o.x, o.y - 42, 19, o.id === c.you ? '#ffe9a0' : '#ffffff'); if (o.score > 0 && o.score === lead) star(ctx, o.x, o.y - 66, 10, Math.sin(time * 2) * 0.2, '#ffd21f', '#5a3b00'); }
   }
   private arrows(ctx: Ctx, c: DuelClient, others: Other[], w: number, h: number, zoom: number): void {
-    if (!this.cam) return; for (const o of others) { if (o.dead) continue; const x = (o.x - this.cam.x) * zoom + w / 2, y = (o.y - this.cam.y) * zoom + h / 2; if (x > 0 && x < w && y > 0 && y < h) continue; const px = Math.max(26, Math.min(w - 26, x)), py = Math.max(w < h ? 150 : 90, Math.min(h - 34, y)); ctx.save(); ctx.translate(px, py); ctx.rotate(Math.atan2(y - py, x - px)); ctx.beginPath(); ctx.moveTo(17, 0); ctx.lineTo(-9, -12); ctx.lineTo(-3, 0); ctx.lineTo(-9, 12); ctx.closePath(); ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(5,4,16,.85)'; ctx.stroke(); ctx.fillStyle = css(energyMaterial(this.energy(c, o.id)).rim); ctx.fill(); ctx.restore(); }
+    for (const o of others) { if (o.dead) continue; const x = (o.x - this.at.x) * zoom + w / 2, y = (o.y - this.at.y) * zoom + h / 2; if (x > 0 && x < w && y > 0 && y < h) continue; const px = Math.max(26, Math.min(w - 26, x)), py = Math.max(w < h ? 150 : 90, Math.min(h - 34, y)); ctx.save(); ctx.translate(px, py); ctx.rotate(Math.atan2(y - py, x - px)); ctx.beginPath(); ctx.moveTo(17, 0); ctx.lineTo(-9, -12); ctx.lineTo(-3, 0); ctx.lineTo(-9, 12); ctx.closePath(); ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(5,4,16,.85)'; ctx.stroke(); ctx.fillStyle = css(energyMaterial(this.energy(c, o.id)).rim); ctx.fill(); ctx.restore(); }
   }
 }

@@ -12,6 +12,9 @@ Primera etapa del plan en línea que Victor aprobó el 2026-12-25 («sigue con t
 - Incluido al mes: 4 horas de procesador y 360 GB-hora de memoria. Si se pasa, el duelo se detiene hasta el próximo ciclo; el resto del juego sigue.
 - `GET /api/duelo` muestra región, salas abiertas y uso de procesador.
 
+## Medido el 2026-12-26 desde el computador de Victor
+Ida y vuelta a São Paulo: 60 ms el mejor, 70 a 96 ms la mediana, 187 ms uno de cada diez, con tropiezos sueltos de hasta 590 ms. Una sala usa 1,6 % de un procesador: el plan gratuito alcanza para unas 5.000 partidas al mes (manda la memoria). Falta medir con datos móviles.
+
 ## Cómo está hecho
 - `src/online/duel.ts` reglas puras, paso fijo de 1/30 s · `room.ts` una sala · `lobby.ts` todas · `names.ts` apodos y códigos · `client.ts` teléfono · `server/duelo.ts` conexión.
 - El servidor decide todo. El teléfono adelanta solo su propia serpiente con la misma función de movimiento y corrige sin saltos.

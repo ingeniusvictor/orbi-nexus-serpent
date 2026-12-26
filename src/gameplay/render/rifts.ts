@@ -46,7 +46,8 @@ function foes(ctx: Ctx, r: Rift, o: RiftView): void {
   for (const f of r.foes) {
     if (f.wake > 0) { const k = Math.min(1, f.wake / 0.7), z = 26 + k * 40; ctx.save(); ctx.globalAlpha = 1 - k * 0.6; ctx.strokeStyle = RED; ctx.lineWidth = 5; ctx.setLineDash([14, 10]); ctx.lineDashOffset = -time * 60; disc(ctx, f.x, f.y, z); ctx.stroke(); ctx.restore(); continue; }
     if (r.id === 'neon') trail(ctx, f.trail, '#ff3d8f', 11, low);
-    const danger = f.mark === 'danger', prey = f.mark === 'prey'; if (prey || danger) { ctx.save(); ctx.strokeStyle = prey ? GREEN : RED; ctx.lineWidth = danger ? 5 : 4; ctx.globalAlpha = 0.95; if (danger) { ctx.setLineDash([12, 8]); ctx.lineDashOffset = -time * 40; } disc(ctx, f.x, f.y, f.r * 1.5 + 7 + Math.sin(time * 5 + f.id) * 2); ctx.stroke(); ctx.restore(); }
+    // En Tinta todas son negras: a las rivales las delata un aro rojo.
+    const danger = f.mark === 'danger' || r.id === 'tinta', prey = f.mark === 'prey'; if (prey || danger) { ctx.save(); ctx.strokeStyle = prey ? GREEN : RED; ctx.lineWidth = danger ? 5 : 4; ctx.globalAlpha = 0.95; if (danger) { ctx.setLineDash([12, 8]); ctx.lineDashOffset = -time * 40; } disc(ctx, f.x, f.y, f.r * 1.5 + 7 + Math.sin(time * 5 + f.id) * 2); ctx.stroke(); ctx.restore(); }
     const w = f.r * 0.62, mat = blackoutMaterial(prey ? '#46d98a' : r.id === 'neon' ? '#ff3d8f' : '#ff4d5e'), pts = f.line; ctx.save(); if (f.stun > 0) ctx.globalAlpha = 0.6;
     if (!(hasForm(r.id) && drawForm(ctx, r.id, { points: pts, angle: f.a, halfWidth: w, material: mat, stage: 1, cores: [], time: time + f.id, low, alpha: ctx.globalAlpha }))) drawSerpent(ctx, { points: pts, angle: f.a, material: mat, head: 'young', halfWidth: w, headLength: w * 5.2, fins: 0.7, glow: 0.8, tail: 0.8, time: time + f.id, low });
     ctx.restore(); if (f.stun > 0) for (let i = 0; i < 3; i++) star(ctx, f.x + Math.cos(time * 5 + i * 2.1) * 26, f.y - 24 + Math.sin(time * 5 + i * 2.1) * 9, 7, 0, '#ffe04d', '#3a2500');

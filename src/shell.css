@@ -212,3 +212,15 @@ body:has(.boss-intro) .room-title,body:has(.boss-bar) .room-title{display:none}
 .end-found{padding:11px 15px;border-radius:14px;text-align:left;background:color-mix(in srgb,var(--k) 16%,#070a1ad9);border:1.5px solid var(--k)}.end-found b{color:var(--k)}.end-found p{margin:3px 0 0;font-size:15.5px;line-height:1.38}
 .ghost-atlas i{font-style:normal}
 @media (max-height:440px) and (min-aspect-ratio:1/1){.home-actions{display:flex;flex-wrap:wrap;gap:8px}.home-actions .cta{flex:1 0 100%}.home-actions .home-row{flex:1 1 auto}.home-actions .home-row .ghost,.ghost-atlas{padding:0 12px;font-size:16px;white-space:nowrap}.ghost-atlas{width:auto;flex:0 0 auto}.ghost-atlas i{display:none}}
+
+/* RV-22 Fisuras */
+.rift-title{position:absolute;z-index:33;left:50%;translate:-50% 0;top:calc(var(--st) + 20%);width:min(560px,calc(100% - 40px));display:grid;justify-items:center;gap:6px;text-align:center;pointer-events:none;font-family:"Exo 2","Inter",sans-serif;color:#fff;text-wrap:balance;animation:pop .3s both}
+.rift-title em{font-style:normal;font-size:19px;font-weight:700;color:color-mix(in srgb,var(--k) 70%,#fff);padding:3px 14px;border-radius:12px;background:#040a18d9}
+.rift-title strong{font-size:clamp(38px,min(11vw,13vh),68px);font-weight:900;font-style:italic;line-height:.95;text-shadow:0 3px 14px #000,0 0 40px var(--k)}
+.rift-title span{font-size:20px;font-weight:700;line-height:1.25;padding:9px 18px;border-radius:14px;background:#040a18d9}
+.rift-title b{font-size:26px;font-weight:900;font-style:italic;color:var(--gold);text-shadow:0 2px 8px #000,0 0 3px #000}
+.rift-bar p{flex-direction:row;align-items:baseline}.rift-bar p i{font-style:normal;font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}.rift-bar p i[data-low="true"]{color:#ff8494}.rift-bar .boss-life i{background:linear-gradient(90deg,color-mix(in srgb,var(--k) 60%,#fff),var(--k));transition:width .15s}
+.rift-bar>span{display:block;margin-top:5px;font-size:15px;font-weight:700;line-height:1.25;text-shadow:0 1px 4px #000,0 0 3px #000,0 0 2px #000}
+body:has(.rift-title) .room-title,body:has(.rift-title) .toast,body:has(.rift-bar) .toast{display:none}
+.rift-bar{padding:7px 12px 9px;border-radius:14px;background:#040a18c2;box-sizing:border-box}body:has(.rift-bar) .hud-facts{width:max-content;max-width:100%;padding:1px 9px;margin-left:-6px;border-radius:10px;background:#040a18a8}
+@media (max-height:440px) and (min-aspect-ratio:1/1){.rift-title{top:calc(var(--st) + 14%)}.rift-title strong{font-size:38px}.rift-title span{font-size:17px}.rift-bar{left:55%;width:min(290px,32vw);padding:5px 10px 7px}}

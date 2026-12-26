@@ -53,8 +53,11 @@ import { DIFFICULTY_KEY, difficultyOf, type DifficultyId } from '../gameplay/dif
 import { CELL, createVital, pathOf, portalNeed, samplePath, steer, stepVital, toWorld, WORLD_IDS, WORLDS, type Vital, type WorldId } from '../gameplay/vital/sim';
 import { Worlds } from '../gameplay/vital/worlds';
 import { advance, ATLAS_KEY, formsOf, FORM_KEY, FORM_NAMES, parseAtlas, shownForm, type GoalId } from '../gameplay/atlas';
-import { complete, createField, createWalk, ECHO_AT, ECHO_KEY, echoReward, FIELD_LAWS, living, parseEcho, patchAt, plant, pointsAt, stepField, stepWalk, unite, worldOfEnergy, wrapInside, type Actor, type Echo } from '../gameplay/worldField';
-import { drawBridges, drawField, drawForm, drawTrail, warmFloor } from '../gameplay/render/worldField';
+import { complete, createField, createWalk, ENERGY_WORLD, ECHO_AT, ECHO_KEY, echoReward, FIELD_LAWS, living, parseEcho, patchAt, plant, pointsAt, stepField, stepWalk, unite, worldOfEnergy, wrapInside, type Actor, type Echo } from '../gameplay/worldField';
+import { drawBridges, drawField, drawForm, drawTrail, hasForm, warmFloor } from '../gameplay/render/worldField';
+import { ALLY_EVERY, ALLY_MAX, chooseRifts, createRift, isRiftRoom, NINE_POWER, RIFT_FAREWELL, riftPrize, RIFTS, stepRift, type Rift } from '../gameplay/assault/rifts';
+import { drawRift, drawRiftArrows, drawRiftOver, freeRift, riftGround } from '../gameplay/render/rifts';
+import { RiftLive } from './shell/RiftLive';
 import { LESSON_SECONDS, learnedNow, nextLesson, parseLearned, type CoachFacts } from '../gameplay/coach';
 import { selectNearestAssaultTarget, interceptPoint, aimSkill } from '../gameplay/assault/targeting';
 import { calculateResonanceHits } from '../gameplay/assault/resonanceCombat';
@@ -4318,13 +4321,13 @@ export default function NexusSerpentDemo() {
   /** RV-21: con dos universos la sala tiene una costura y manda la ley del lado donde estás. */
   const seamNow = () => {
     const core = stateRef.current, run = core.assaultRun;
-    if (core.gameMode !== 'nexus_assault' || !run?.second || !run.universe || !universeActive(run.roomIndex, run.universe)) return null;
+    if (core.gameMode !== 'nexus_assault' || core.rift || !run?.second || !run.universe || !universeActive(run.roomIndex, run.universe)) return null;
     return { ...seamAt(ASSAULT_WORLD_WIDTH / 2, ASSAULT_WORLD_HEIGHT / 2, run.roomIndex, core.vitalEnergyWind), one: run.universe, two: run.second };
   };
   const lawAt = (q: { x: number; y: number }) => {
     const seam = seamNow(); if (seam) return UNIVERSES[seamLaw(seam, q, seam.one, seam.two)];
     const core = stateRef.current;
-    return core.gameMode === 'nexus_assault' && core.assaultRun ? universeActive(core.assaultRun.roomIndex, core.assaultRun.universe) : null;
+    return core.gameMode === 'nexus_assault' && core.assaultRun && !core.rift ? universeActive(core.assaultRun.roomIndex, core.assaultRun.universe) : null;
   };
   const currentLaw = () => lawAt(stateRef.current.player);
   /** ¿Rige esta ley en alguna parte de la sala? */
@@ -4337,7 +4340,7 @@ export default function NexusSerpentDemo() {
     world.feast = feed(world.feast, devoured ? 'devour' : 'kill');
     world.pop = 1;
     if (world.remains.length < 24) world.remains.push(createRemains(points.slice(0, 18), width, color, devoured));
-    core.player.score += Math.round((creature.isBoss ? 400 : creature.isElite ? 80 : 15) * feastMultiplier(world.feast.streak) * (devoured ? 2 : 1));
+    core.player.score += Math.round((creature.isBoss ? 400 : creature.isElite ? 80 : 15) * feastMultiplier(world.feast.streak) * (devoured ? 2 : 1) * (core.gameMode === 'nexus_assault' && core.field.patches.length ? pointsAt(core.field, creature.x ?? 0, creature.y ?? 0) : 1));
     world.hitStop = Math.max(world.hitStop, creature.isBoss ? 16 : devoured ? 4.5 : creature.isElite ? 6 : 1.6);
     if (creature.isBoss) { combatSfx.bossDown(); core.camera.shakeTime = 34; core.camera.shakeIntensity = 11; }
     else if (devoured) { combatSfx.devour(world.feast.streak); core.camera.shakeTime = 6; core.camera.shakeIntensity = 3; }
@@ -4962,6 +4965,7 @@ export default function NexusSerpentDemo() {
     threatLevel: 0 as BlackoutThreatLevel,
     vitalNet: null as VitalNet | null,
     /** RV-21: mundos sueltos de Supervivencia y Red Vital. */
+    /** RV-22: Fisura abierta en la sala de Assault. */ rift: null as Rift | null, riftPrize: 0, riftLength: 0,
     field: createField(), walk: createWalk(), echo: null as (Echo & { spawned: boolean; beaten: boolean }) | null, fused: false,
     found: [] as WorldId[], sewn: false, bossTrail: null as { x: number; y: number }[] | null, bossFall: null as { x: number; y: number; t: number; pts: { x: number; y: number }[]; color: string } | null,
     corruptionZones: [] as CorruptionZone[],
@@ -5041,11 +5045,11 @@ export default function NexusSerpentDemo() {
     const read = () => {
       const core = stateRef.current, run = core.assaultRun, own = selectedGuardianRef.current.toLowerCase();
       // RV-21: cada mundo trae su música. En la arena cambia al pisarlo; en Vital Flow, al cruzar.
-      const world: WorldId | null = core.gameMode === 'vital_flow' ? (core.vitalFlow as any)?.sim?.world ?? null : core.gameMode === 'infinite' || core.gameMode === 'demo' ? patchAt(core.field, core.player.x, core.player.y)?.world ?? null : null;
+      const world: WorldId | null = core.gameMode === 'vital_flow' ? (core.vitalFlow as any)?.sim?.world ?? null : core.gameMode === 'nexus_assault' ? core.rift?.id ?? null : core.gameMode === 'infinite' || core.gameMode === 'demo' ? patchAt(core.field, core.player.x, core.player.y)?.world ?? null : null;
       let energies = [own], danger: 0 | 1 | 2 = 0;
       if (core.gameMode === 'nexus_assault' && run) {
         energies = energiesIn([own, ...run.modules.map((m: any) => m.element), ...(run.gaiaSeals ?? [])]);
-        danger = run.enemies.some((e: any) => e.isBoss && e.health > 0) ? 2 : run.run?.status === 'combat' && run.enemies.length ? 1 : 0;
+        danger = run.enemies.some((e: any) => e.isBoss && e.health > 0) ? 2 : run.run?.status === 'combat' && (run.enemies.length || core.rift) ? 1 : 0;
       } else if (core.gameMode === 'demo' && core.vitalNet) {
         energies = energiesIn([own, ...core.vitalNet.nodes.filter(n => n.lit).map(n => n.id)]);
         danger = core.sentinel && !core.sentinel.defeated ? 2 : core.vitalNet.nodes.some(n => n.attackedBy) ? 1 : 0;
@@ -5073,6 +5077,8 @@ export default function NexusSerpentDemo() {
     if (!nexusAssaultState?.run) return NEXUS_ASSAULT_SPEED_CONFIG.baseSpeedMultiplier;
 
     const run = nexusAssaultState.run;
+    // En una Fisura todos corren igual: el mundo manda, no la sala.
+    if (core.rift && run.status === 'combat') return NEXUS_ASSAULT_SPEED_CONFIG.baseSpeedMultiplier * RIFTS[core.rift.id].pace;
     const roomIndex = run.roomIndex ?? 1;
     const roomType = run.roomType || nexusAssaultState.roomType || 'NORMAL';
 
@@ -5432,7 +5438,7 @@ export default function NexusSerpentDemo() {
     // Position player in exact middle and initialize segments
     core.player.x = (gameMode === 'demo' || gameMode === 'infinite' || gameMode === 'nexus_assault') ? EXPLORATION_WORLD_WIDTH / 2 : 1425;
     core.player.y = 1425;
-    core.field = createField(); core.walk = createWalk(); core.fused = false; core.found = []; core.sewn = false; core.bossFall = null;
+    core.rift = null; core.riftPrize = 0; freeRift(); core.field = createField(); core.walk = createWalk(); core.fused = false; core.found = []; core.sewn = false; core.bossFall = null;
     const lost = gameMode === 'infinite' ? parseEcho(safeGetLocalStorage(ECHO_KEY)) : null; core.echo = lost && { ...lost, spawned: false, beaten: false };
     core.player.vx = 0;
     core.player.vy = 0;
@@ -9533,7 +9539,8 @@ export default function NexusSerpentDemo() {
   // RV-11: repair invalid visual geometry, without resetting valid run progress.
   const ensureAssaultVisualContinuity = (checkpoint: string) => {
     const core = stateRef.current;
-    if (core.gameMode !== 'nexus_assault' || !core.assaultRun) return;
+    // En la Fisura de la Viborita el cuerpo asoma por el otro borde: es la regla, no un error.
+    if (core.gameMode !== 'nexus_assault' || !core.assaultRun || (core.rift?.id === 'retro' && Number.isFinite(core.player.x + core.player.y + core.player.angle))) return;
     const p = core.player;
     const restored = validateAssaultVisual({
       x: p.x, y: p.y, angle: p.angle, segments: p.segments
@@ -10150,6 +10157,7 @@ export default function NexusSerpentDemo() {
     if (context?.source === 'projectile') finalDamage *= FORMATIONS[world.formation.active].damage;
     if (dailyRef.current) finalDamage *= context?.source === 'projectile' ? dailyRef.current.rule.shot : context?.source === 'resonance_loop' ? dailyRef.current.rule.loop : 1;
     const seam = seamNow();
+    if (stateRef.current.assaultRun?.nine) finalDamage *= NINE_POWER;
     if (seam) finalDamage *= seamDamage(seam, stateRef.current.player, stateRef.current.sewn, enemy, Boolean(enemy.isBoss));
     finalDamage /= levelRef.current.foeHealth;
     let finalDamageInt = Math.round(finalDamage);
@@ -10572,11 +10580,13 @@ export default function NexusSerpentDemo() {
     enforceAssaultHardRoomBounds();
     syncAssaultModulesToBodySlots();
 
-    const roomType = chooseNexusAssaultRoomType(roomIndex);
+    const door = (nexusAssaultState.door ?? null) as WorldId | null; nexusAssaultState.door = null;
+    const roomType = door ? 'normal' : chooseNexusAssaultRoomType(roomIndex);
     nexusAssaultState.roomType = roomType;
+    for (const o of core.field.patches) o.fade ||= 0.001;
 
     // Trigger Room Entry Banner (Implementation 6)
-    triggerRoomEntryBanner(roomIndex, roomType, nexusAssaultState.room.shape);
+    if (!door) triggerRoomEntryBanner(roomIndex, roomType, nexusAssaultState.room.shape);
 
     if (ENABLE_ASSAULT_ROOM_FLOW_DIAGNOSTICS) {
       console.log(
@@ -10585,7 +10595,9 @@ export default function NexusSerpentDemo() {
       );
     }
 
-    if (roomType === 'rest') {
+    if (door) {
+      nexusAssaultState.enemies = []; nexusAssaultState.currentBoss = null; setAssaultRunRoom(nexusAssaultState.roomIndex); enterRift(door);
+    } else if (roomType === 'rest') {
       nexusAssaultState.roomCleared = false;
       run.currentRoomCleared = false;
       run.status = 'combat';
@@ -10990,6 +11002,7 @@ export default function NexusSerpentDemo() {
     syncAssaultModulesToBodySlots();
 
     if (run.status === 'combat') {
+      if (core.rift) { nexusAssaultState.noEnemyTimer = 0; return; }
       const aliveEnemies = nexusAssaultState.enemies.filter((e: any) => e.health > 0);
 
       if (aliveEnemies.length > 0) {
@@ -11041,7 +11054,7 @@ export default function NexusSerpentDemo() {
 
         const choices = nexusAssaultState.upgradeChoices || [];
         if (choices.length > 0) {
-          selectAssaultUpgrade(choices[0]);
+          selectAssaultUpgrade(choices.find((u: any) => u.id === 'portal_seguir') ?? choices[0]);
         } else {
           startNextAssaultRoom('upgrade_selected_failsafe');
         }
@@ -11283,6 +11296,7 @@ export default function NexusSerpentDemo() {
         core.assaultRun.enemies.push(child);
       }
     }
+    allyWorld(enemy);
     core.assaultRun.enemiesKilled++;
     setAssaultKills(core.assaultRun.enemiesKilled);
 
@@ -12420,6 +12434,8 @@ export default function NexusSerpentDemo() {
       id.startsWith('upg_') ? 1 : 0;
     copy.sort((a,b) => priority(b.id) - priority(a.id));
 
+    // RV-22: ganar una Fisura asegura una carta de la energía de ese mundo, si queda alguna por tomar.
+    if (run.riftEnergy) { const e = run.riftEnergy, i = ['add_', 'seal_', 'upg_', 'mut_'].map(k => copy.findIndex(c => c.id === k + e)).find(n => n >= 0) ?? -1; if (i >= 0) { finalSelection.push(copy.splice(i, 1)[0]); run.guaranteedRareUpgrade = false; } run.riftEnergy = undefined; }
     // AS-R3: consume the boss reward once; never duplicate recovery or add paid loot.
     if (run.guaranteedRareUpgrade) {
       const rareIndex = copy.findIndex(card => card.rarity === 'rare' || card.rarity === 'epic' || card.rarity === 'legendary');
@@ -12476,6 +12492,75 @@ export default function NexusSerpentDemo() {
     startNextAssaultRoom();
   };
 
+  /** RV-22: dos Fisuras o la sala de siempre. Quien no elige, sigue combatiendo. */
+  const offerRifts = (): boolean => {
+    const core = stateRef.current, nas = core.assaultRun; if (!nas?.run || !isRiftRoom((nas.run.roomIndex ?? 1) + 1)) return false;
+    const next = (nas.run.roomIndex ?? 1) + 1, pair = seeded(`fisuras${next}`, () => chooseRifts(nas.worlds ?? [], nas.lastRift ?? null, Math.random));
+    const doors = [...pair.map(w => ({ id: 'portal_fisura_' + w, title: RIFTS[w].name, description: RIFTS[w].how, rarity: 'legendary' as UpgradeRarity })), { id: 'portal_seguir', title: 'Sala de combate', description: 'Vence a todos, como siempre.', rarity: 'common' as UpgradeRarity }] as AssaultUpgrade[];
+    nas.upgradeChoices = doors; nas.upgradesAvailable = doors; nas.showUpgradePanel = true; nas.awaitingUpgradeSelection = true; nas.showUpgradeSelection = true; nas.upgradePanelTimer = -8; setUpgradesList(doors); setAssaultUpgradeActive(true); combatSfx.offer(); return true;
+  };
+  const enterRift = (w: WorldId) => {
+    const core = stateRef.current, p = core.player, nas = core.assaultRun; if (!nas) return;
+    let length = 0, q: { x: number; y: number } = p; for (const g of p.segments) { length += Math.hypot(g.x - q.x, g.y - q.y); q = g; }
+    core.riftLength = p.targetLength; core.riftPrize = 0;
+    core.rift = createRift(w, p, { w: ASSAULT_WORLD_WIDTH, h: ASSAULT_WORLD_HEIGHT }, { portrait: dimensions.height > dimensions.width, length: length + RIFTS[w].grow * 18, tough: levelRef.current.foeSpeed * (1 + Math.min(25, nas.roomIndex ?? 1) * 0.008) });
+    p.targetLength += RIFTS[w].grow; rememberWorld(w); core.field = createField();
+    if (!seenWorld(atlasRef.current, w) && !core.found.includes(w)) core.found.push(w);
+    combatSfx.awaken(); haptics.join(); core.camera.shakeTime = 16; core.camera.shakeIntensity = 5;
+  };
+  /** Aplica a la serpiente lo que decide la Fisura. En una Fisura nunca se muere. */
+  const updateRift = (dt: number) => {
+    const core = stateRef.current, r = core.rift, p = core.player, run = core.assaultRun; if (!r || !run) return;
+    const sec = dt / 60, b = r.box, wrap = r.id === 'retro' && r.prep <= 0 && !r.done;
+    if (!wrap) { const x = Math.max(b.x + 18, Math.min(b.x + b.w - 18, p.x)), y = Math.max(b.y + 18, Math.min(b.y + b.h - 18, p.y)), far = Math.hypot(x - p.x, y - p.y), k = far > 24 ? Math.min(1, 16 * dt / far) : 1; p.x += (x - p.x) * k; p.y += (y - p.y) * k; }
+    const a = core.ability, pulse = a.radialEffectActive ? { x: a.radialEffectX, y: a.radialEffectY, r: a.radialEffectRadius } : null;
+    if (r.push.x || r.push.y) { p.x += r.push.x * sec; p.y += r.push.y * sec; }
+    const say = (x: number, y: number, text: string, color: string, size: number) => core.floatingTexts.push({ id: 'rift_' + Math.random(), x, y, text, color, life: 1.1, size });
+    for (const e of stepRift(r, { x: p.x, y: p.y, angle: p.angle, body: p.segments, speed: p.speed }, sec, pulse)) {
+      if (e.type === 'point') { p.score += gain(r.id === 'tinta' ? 15 * Math.max(1, e.n) : 35 * Math.max(1, e.n)); if (r.id === 'retro') combatSfx.pixel(r.have % 10); else combatSfx.devour(Math.min(30, r.streak)); feastWorldRef.current.chomp = 1; haptics.bite(); triggerBurstSparks(e.x, e.y, WORLDS[r.id].color, 'COLLECT_SHOCKWAVE', 9); say(e.x, e.y - 34, e.text ?? '+' + e.n, '#ffffff', e.text ? 26 : 22); }
+      else if (e.type === 'hurt') {
+        say(e.x, e.y - 46, e.text ?? 'CUIDADO', '#ff8494', 22); const safe = Math.floor(Math.min(e.amount, (run.hp - 1) / 2.5));
+        if (safe >= 1) hurtAssaultPlayer(safe, 'head'); else { haptics.hurt(); combatSfx.hurt(); setDamageFlashing(true); setTimeout(() => setDamageFlashing(false), 200); }
+      }
+      else if (e.type === 'kill') { combatSfx.kill(r.streak); triggerBurstSparks(e.x, e.y, WORLDS[r.id].color, 'EVOLUTION_EXPLOSION', 14); core.camera.shakeTime = 5; core.camera.shakeIntensity = 2.4; }
+      else if (e.type === 'pick') { combatSfx.join('foton'); haptics.bite(); triggerBurstSparks(e.x, e.y, '#ffffff', 'SOLAR_SPARK', 6); }
+      else if (e.type === 'crack') triggerBurstSparks(e.x, e.y, '#ffffff', 'SOLAR_SPARK', 3);
+      else if (e.type === 'flood') { combatSfx.crash(); core.camera.shakeTime = 14; core.camera.shakeIntensity = 5; }
+      else if (e.type === 'grow') p.targetLength = Math.max(8, p.targetLength + e.n);
+      else if (e.type === 'shove') { p.x += e.dx; p.y += e.dy; }
+      else if (e.type === 'jump') { p.x += e.dx; p.y += e.dy; for (const g of p.segments) { g.x += e.dx; g.y += e.dy; } }
+      else if (e.type === 'end') {
+        core.riftPrize = gain(riftPrize(r)); p.score += core.riftPrize; core.floatingTexts = [];
+        if (e.won) {
+          run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.2)); setAssaultRunHp(run.hp);
+          run.worlds = [...new Set([...(run.worlds ?? []), r.id])]; run.guaranteedRareUpgrade = true; run.riftEnergy = Object.keys(ENERGY_WORLD).find(k => ENERGY_WORLD[k as keyof typeof ENERGY_WORLD] === r.id);
+          atlasRef.current.rifts++; safeSetLocalStorage(ATLAS_KEY, JSON.stringify(atlasRef.current)); combatSfx.gold(); haptics.crash(); core.camera.shakeTime = 22; core.camera.shakeIntensity = 6; triggerBurstSparks(p.x, p.y, WORLDS[r.id].color, 'EVOLUTION_EXPLOSION', 40);
+        } else combatSfx.weaken();
+      }
+    }
+    if (r.done && r.bye >= RIFT_FAREWELL) {
+      core.rift = null; freeRift(); p.targetLength = core.riftLength; core.ability.radialEffectActive = false; const all = r.done === 'win' && run.worlds?.length === 9 && !run.nine; enterAssaultUpgradeSelection('rift closed');
+      if (all) { run.nine = true; p.score += gain(5000); showAssaultBanner('LOS NUEVE MUNDOS', 'Son tuyos: haces 25 % más de daño'); }
+    }
+  };
+  /** Los mundos ganados caen donde vences a tus rivales y pelean a tu lado. No te hacen daño. */
+  const allyWorld = (enemy: any) => {
+    const core = stateRef.current, run = core.assaultRun; if (!run?.worlds?.length || enemy.isBoss || core.rift) return;
+    run.ally = (run.ally ?? 0) + (enemy.devoured ? 2 : 1); if (run.ally < ALLY_EVERY) return; run.ally = 0;
+    const boss = run.enemies.find((e: any) => e.isBoss && e.health > 0), at = boss ?? enemy, w = run.worlds[(run.allyTurn = (run.allyTurn ?? -1) + 1) % run.worlds.length] as WorldId, old = living(core.field); if (old.length >= ALLY_MAX) old[0].fade = 0.001;
+    warmFloor(w); plant(core.field, w, Math.max(200, Math.min(ASSAULT_WORLD_WIDTH - 200, at.x)), Math.max(200, Math.min(ASSAULT_WORLD_HEIGHT - 200, at.y)), { r: 235, max: 300 }); combatSfx.join('foton');
+    core.floatingTexts.push({ id: 'ally_' + Math.random(), x: at.x, y: at.y - 24, text: WORLDS[w].name, color: '#ffffff', life: 2.2, size: 28 }, { id: 'allylaw_' + Math.random(), x: at.x, y: at.y + 12, text: FIELD_LAWS[w], color: '#ffffff', life: 2.2, size: 18 });
+  };
+  const updateAllies = (dt: number) => {
+    const core = stateRef.current, run = core.assaultRun, p = core.player, f = core.field, sec = dt / 60; if (!run || core.gameMode !== 'nexus_assault') return;
+    if (!f.patches.length) { if (run.allied) { run.allied = false; for (const e of run.enemies as any[]) e.pace = 1; } return; } run.allied = true;
+    const me: Actor = { x: p.x, y: p.y, radius: 20, kind: 'player', ref: p }, foes = (run.enemies as any[]).filter(e => e.health > 0 && e.archetype !== 'rest_beacon' && !(e.spawnPortalTimer > 0)).map((e): Actor => ({ x: e.x, y: e.y, radius: e.radius, kind: 'rival', ref: e, heavy: Boolean(e.isBoss || e.isElite) }));
+    const shots = (run.projectiles as any[]).filter(q => q.isEnemy).map(q => ({ x: q.x, y: q.y, alive: true, q })), events = stepField(f, sec, [me, ...foes], shots), broken = new Set(shots.filter(q => !q.alive).map(q => q.q)); if (broken.size) run.projectiles = run.projectiles.filter((q: any) => !broken.has(q));
+    p.x += p.vx * ((me.pace ?? 1) - 1) * dt; p.y += p.vy * ((me.pace ?? 1) - 1) * dt;
+    for (const a of foes) { const e = a.ref as any; e.pace = a.pace; if (!e.isBoss) { e.x = a.x; e.y = a.y; const home = patchAt(f, e.x, e.y); if (home?.world === 'retro' && !e.cage) e.cage = home.id; const cage = e.cage && f.patches.find(o => o.id === e.cage && !o.fade); if (cage) { const j = wrapInside(cage, e); if (j) { e.x += j.dx; e.y += j.dy; blackoutChainsRef.current.delete(e.id); } } else e.cage = undefined; } }
+    const power = 1 + (run.roomIndex ?? 1) * 0.12; for (const e of events) { if (e.type === 'burst') triggerBurstSparks(e.x, e.y, WORLDS[e.world].color, 'SOLAR_SPARK', 5); else if (e.type === 'hit' && e.actor.kind === 'rival') { const foe = e.actor.ref as any; if (e.amount >= 10) applyAssaultDamageToEnemy(foe, Math.round(e.amount * power), { source: 'world' }); else if ((foe.worldHurt = (foe.worldHurt ?? 0) + e.amount * power) >= 12) { applyAssaultDamageToEnemy(foe, Math.round(foe.worldHurt), { source: 'world' }); foe.worldHurt = 0; } } else if (e.type === 'shatter') triggerBurstSparks(e.x, e.y, '#ffffff', 'SOLAR_SPARK', 2); }
+  };
+
   const selectAssaultUpgrade = (upgrade: any) => {
     const core = stateRef.current;
     const nexusAssaultState = core.assaultRun;
@@ -12486,6 +12571,13 @@ export default function NexusSerpentDemo() {
 
     if (run.status !== 'upgrade_selection') return;
 
+    if (upgrade.id === 'portal_seguir' || String(upgrade.id).startsWith('portal_fisura_')) {
+      const w = upgrade.id === 'portal_seguir' ? null : String(upgrade.id).slice(14) as WorldId;
+      nexusAssaultState.door = w; nexusAssaultState.lastRift = w ?? nexusAssaultState.lastRift;
+      nexusAssaultState.showUpgradePanel = false; nexusAssaultState.awaitingUpgradeSelection = false; nexusAssaultState.upgradeChoices = []; nexusAssaultState.showUpgradeSelection = false; setAssaultUpgradeActive(false);
+      if (w) { const tall = dimensions.height > dimensions.width; riftGround({ id: w, box: { x: 0, y: 0, w: tall ? 1000 : 1480, h: tall ? 1480 : 1000 } }); }
+      run.status = 'transition_next_room'; nexusAssaultState.transitionTimer = 0; nexusAssaultState.transitionReason = 'door'; return;
+    }
     const gaiaBefore = getGaiaEnergyProgress(core.assaultRun);
     if (upgrade.apply) {
       core.assaultRun = upgrade.apply(core.assaultRun);
@@ -12530,6 +12622,8 @@ export default function NexusSerpentDemo() {
     nexusAssaultState.upgradeChoices = [];
     nexusAssaultState.showUpgradeSelection = false;
     setAssaultUpgradeActive(false);
+
+    if (!String(upgrade.id).startsWith('portal_') && offerRifts()) return;
 
     // Enter cinematic transition state (0.75s) to prevent double-clicks and show smooth next chamber stabilization
     run.status = 'transition_next_room';
@@ -13986,6 +14080,8 @@ export default function NexusSerpentDemo() {
       );
     }
 
+    if (core.rift) { updateRift(dt); updateFeastWorld(dt); return; }
+    updateAllies(dt);
     updateAssaultEnergyPickups(dt);
     updateAssaultStatusEffects(dt);
     updateAssaultAreaEffects(dt);
@@ -14030,6 +14126,7 @@ export default function NexusSerpentDemo() {
       if ((seamNow() ? lawAt(enemy) : law)?.id === 'eco' && !enemy.isBoss) speedMult *= 1.25;
       if (dailyRef.current && !enemy.isBoss) speedMult *= dailyRef.current.rule.foeSpeed;
       if (!enemy.isBoss) speedMult *= levelRef.current.foeSpeed;
+      if (core.assaultRun!.allied) speedMult *= enemy.pace ?? 1;
 
       // RV-15: una presa apenas se mueve, no dispara y se devora con la cabeza.
       if (isPrey(enemy)) {
@@ -15200,6 +15297,8 @@ export default function NexusSerpentDemo() {
   const drawNexusAssaultRoom = (ctx: CanvasRenderingContext2D, dt: number = 1.0) => {
     const core = stateRef.current;
     if (!core.assaultRun) return;
+    // La Fisura abierta tapa la sala: solo se pinta mientras se abre o se cierra.
+    if (core.rift && core.rift.time >= 0.8 && core.rift.bye <= RIFT_FAREWELL - 0.6) return;
 
     const boxMinX = 0;
     const boxMaxX = ASSAULT_WORLD_WIDTH;
@@ -15228,6 +15327,7 @@ export default function NexusSerpentDemo() {
     core.vitalEnergyWind, core.lowEffectsMode === true);
 
     drawAssaultLivingBackdrop(ctx, dt);
+    if (core.field.patches.length) drawField(ctx, core.field, core.vitalEnergyWind, core.lowEffectsMode === true);
 
     const isLowEffects = core.lowEffectsMode === true;
 
@@ -16391,7 +16491,7 @@ export default function NexusSerpentDemo() {
           }
 
           // RV-15: en el Universo Memoria el rumbo es una cruceta.
-          const memoryLaw = currentLaw()?.id === 'memoria';
+          const memoryLaw = currentLaw()?.id === 'memoria' || (core.gameMode === 'nexus_assault' && core.rift?.id === 'retro');
           if (memoryLaw) p.targetAngle = snapHeading(p.targetAngle);
 
           // Angle wrapping & LERP
@@ -17587,11 +17687,13 @@ export default function NexusSerpentDemo() {
         } else if (core.gameMode === 'nexus_assault') {
           // Capa 1 & 2: Space Gradient with cinematic gas nebulas (Atmospheric Depth)
           drawSpaceAtmosphereNebula(ctx, cam);
+          const rift = core.rift, riftView = rift && { time: core.vitalEnergyWind, low: core.lowEffectsMode === true, mat: energyMaterial(core.activeGuardian), head: { x: core.player.x, y: core.player.y } };
           syncAssaultModulesToBodySlots();
           drawNexusAssaultRoom(ctx, dt);
-          drawFeastWorld(ctx, dt);
+          if (rift) drawRift(ctx, rift, riftView!); else drawFeastWorld(ctx, dt);
           // RV-14: un solo render; GAIA es la etapa final y conserva sus núcleos dentro del cuerpo.
           drawPremiumOrbiSerpent(ctx);
+          if (rift) drawRiftOver(ctx, rift, riftView!);
           // Short, visible post-revival protection: world-space halo, no new physics.
           if (core.assaultRun && (core.assaultRun.reviveShieldSec ?? 0) > 0) {
             ctx.save();
@@ -17614,7 +17716,7 @@ export default function NexusSerpentDemo() {
           }
 
           // AS-R1B: visual overlay only, painted in native 16:9 world coordinates.
-          if (ASSAULT_RESONANCE_PREVIEW_ENABLED) {
+          if (ASSAULT_RESONANCE_PREVIEW_ENABLED && !rift) {
             drawAssaultResonancePreview(
               ctx, assaultResonancePreviewRef.current,
               theme.primaryColor, core.lowEffectsMode === true
@@ -17715,7 +17817,8 @@ export default function NexusSerpentDemo() {
               seen.zoom, dimensions.width, dimensions.height, core.player, core.vitalEnergyWind);
             drawNetworkHud(ctx, core.vitalNet, dimensions.width, dimensions.height, core.vitalEnergyWind);
           }
-          if ((core.gameMode === 'nexus_assault' && core.assaultRun?.run?.status === 'combat') || core.gameMode === 'infinite') {
+          if (core.gameMode === 'nexus_assault' && core.rift) { const tall = dimensions.height > dimensions.width; drawRiftArrows(ctx, core.rift, core.player, getViewportCamera(), { top: tall ? 250 : 120, side: 34, bottom: 60 }); }
+          else if ((core.gameMode === 'nexus_assault' && core.assaultRun?.run?.status === 'combat') || core.gameMode === 'infinite') {
             const world = feastWorldRef.current;
             drawFeastHud(ctx, dimensions.width, dimensions.height, world.feast, world.formation.active, world.pop, currentLaw(), coachShown.current);
           }
@@ -18914,7 +19017,8 @@ export default function NexusSerpentDemo() {
       }
       ctx.restore();
     }
-    const shape = core.gameMode === 'vital_flow' ? null : shownForm(atlasRef.current, formRef.current, core.vitalEnergyWind);
+    // Dentro de una Fisura la serpiente toma la forma de ese mundo, igual que en Vital Flow: mismo tamaño.
+    const shape = core.gameMode === 'vital_flow' ? null : core.gameMode === 'nexus_assault' && core.rift && core.rift.time > 0.25 && !(core.rift.bye > RIFT_FAREWELL - 0.25) && hasForm(core.rift.id) ? core.rift.id : shownForm(atlasRef.current, formRef.current, core.vitalEnergyWind);
     if (shape && drawForm(ctx, shape, {
       points: [{ x: p.x, y: p.y }, ...segments], angle: p.angle, halfWidth: p.bodyScale, material, stage: evolution.stage, cores: cores.map(c => c.material), time: core.vitalEnergyWind,
       low: core.lowEffectsMode === true, mood: feastWorldRef.current.chomp, hurt: sinceHit < 260
@@ -19122,7 +19226,7 @@ export default function NexusSerpentDemo() {
         <div className="absolute inset-0 z-35 bg-red-950/20 border-[8px] border-red-500/30 pointer-events-none animate-pulse" />
       )}
 
-      {gameState === 'PLAYING' && !cinematicActive && !choosingUpgrade && gameMode === 'nexus_assault' && <BossLive core={stateRef} />}
+      {gameState === 'PLAYING' && !cinematicActive && !choosingUpgrade && gameMode === 'nexus_assault' && <><BossLive core={stateRef} /><RiftLive core={stateRef} /></>}
       {gameState === 'PLAYING' && !cinematicActive && sentinelUI && !sentinelUI.defeated && (
         <BossBar name="El Centinela" health={sentinelUI.health / sentinelUI.maxHealth} shield={sentinelUI.maxShield > 0 ? sentinelUI.shield / sentinelUI.maxShield : undefined}
           note={({ forming: 'Despierta', shielded: 'Rompe su escudo con el Pulso', vulnerable: '¡Atácalo ahora!', enraged: 'Enfurecido' } as Record<string, string>)[sentinelUI.phase]} />
@@ -19403,14 +19507,14 @@ export default function NexusSerpentDemo() {
           )}
 
           {gameMode === 'vital_flow' && stateRef.current.vitalFlow?.hasStartedMoving === false && !cinematicActive && <CoachLine text={isTouchDevice ? 'Desliza para empezar' : 'Muévete para empezar'} />}
-          {coachText && !cinematicActive && !choosingUpgrade && <CoachLine key={coachText} text={coachText} />}
+          {coachText && !cinematicActive && !choosingUpgrade && !stateRef.current.rift && <CoachLine key={coachText} text={coachText} />}
           {cinematicActive && (
             <ModeIntro mode={gameMode} left={cinematicTimerRef.current / 60} total={introSeconds} note={dailyRef.current ? 'Desafío del día' : undefined} onSkip={handleSkipCinematic} />
           )}
 
           {/* NEXUS ASSAULT UPGRADE PANEL OVERLAY (Asalto Hotfix 1.1d) */}
           {gameMode === 'nexus_assault' && stateRef.current.assaultRun && (stateRef.current.assaultRun.run.status === 'upgrade_selection' || stateRef.current.assaultRun.showUpgradePanel) && (
-            <Cards list={upgradesList ?? []} grade={run?.gradeHistory?.at(-1)} seconds={Math.max(0, 12 - Math.floor(stateRef.current.assaultRun?.upgradePanelTimer || 0))} onPick={u => { haptics.bite(); selectAssaultUpgrade(u as never); }} />
+            <Cards list={upgradesList ?? []} grade={run?.gradeHistory?.at(-1)} seconds={Math.max(0, 12 - Math.floor(stateRef.current.assaultRun?.upgradePanelTimer || 0))} onPick={u => { if ((stateRef.current.assaultRun?.upgradePanelTimer ?? 0) < -7.6) return; haptics.bite(); selectAssaultUpgrade(u as never); }} />
           )}
         </>
       )}

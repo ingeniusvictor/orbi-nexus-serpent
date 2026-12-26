@@ -345,6 +345,8 @@ export interface NexusAssaultRun {
   /** RV-15: ley del universo elegido tras la sala 25. */
   universe?: import('./gameplay/multiverse').UniverseId;
   /** RV-21: segundo universo cuando la sala está partida. */
+  /** RV-22: camino elegido, mundos ganados y su turno para pelear. */
+  door?: import('./gameplay/vital/sim').WorldId | null; lastRift?: import('./gameplay/vital/sim').WorldId | null; worlds?: import('./gameplay/vital/sim').WorldId[]; riftEnergy?: string; nine?: boolean; ally?: number; allyTurn?: number; allied?: boolean;
   second?: import('./gameplay/multiverse').UniverseId;
   enemiesKilled: number;
   upgradesAvailable: AssaultUpgrade[];

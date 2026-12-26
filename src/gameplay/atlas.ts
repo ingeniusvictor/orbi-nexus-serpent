@@ -9,15 +9,15 @@ export const GOALS: { id: GoalId; need: number; mode: 'vital_flow' | 'infinite' 
   { id: 'light', need: 2, mode: 'demo', text: 'Enciéndelo 2 veces en la red' }
 ];
 export type WorldLog = Record<GoalId, number>;
-export type Atlas = { worlds: Record<WorldId, WorldLog>; unions: number; doubles: number };
+export type Atlas = { worlds: Record<WorldId, WorldLog>; unions: number; doubles: number; /** Fisuras ganadas en Assault */ rifts: number };
 export const FORM_NAMES: Record<WorldId | 'multiverso', string> = { bloques: 'Cubos', anime: 'Anime', oceano: 'Burbujas', cosmos: 'Constelación', magma: 'Lava', cristal: 'Gemas', tinta: 'Pincel', neon: 'Neón', retro: 'Píxeles', multiverso: 'Multiverso' };
 export type FormId = keyof typeof FORM_NAMES;
 const empty = (): WorldLog => ({ eat: 0, plant: 0, light: 0 });
-export const createAtlas = (): Atlas => ({ worlds: Object.fromEntries(WORLD_IDS.map(w => [w, empty()])) as Record<WorldId, WorldLog>, unions: 0, doubles: 0 });
+export const createAtlas = (): Atlas => ({ worlds: Object.fromEntries(WORLD_IDS.map(w => [w, empty()])) as Record<WorldId, WorldLog>, unions: 0, doubles: 0, rifts: 0 });
 const whole = (v: unknown) => Math.min(1e6, Math.max(0, Math.floor(Number(v)) || 0));
 export function parseAtlas(raw: string | null): Atlas {
   const a = createAtlas();
-  try { const v = JSON.parse(raw ?? '{}'); for (const w of WORLD_IDS) for (const g of GOALS) a.worlds[w][g.id] = whole(v?.worlds?.[w]?.[g.id]); a.unions = whole(v?.unions); a.doubles = whole(v?.doubles); } catch { /* registro dañado: se empieza de nuevo */ }
+  try { const v = JSON.parse(raw ?? '{}'); for (const w of WORLD_IDS) for (const g of GOALS) a.worlds[w][g.id] = whole(v?.worlds?.[w]?.[g.id]); a.unions = whole(v?.unions); a.doubles = whole(v?.doubles); a.rifts = whole(v?.rifts); } catch { /* registro dañado: se empieza de nuevo */ }
   return a;
 }
 export const goalDone = (l: WorldLog, g: { id: GoalId; need: number }): boolean => l[g.id] >= g.need;

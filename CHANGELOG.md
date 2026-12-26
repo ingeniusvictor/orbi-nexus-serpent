@@ -11,6 +11,12 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 - **Añadido:** configuración para publicar la rama `web` en Vercel, sin aparecer en buscadores. Las mejoras se validan ahí antes de llevarlas a Android (`docs/WEB_EN_VERCEL.md`).
 - **Corregido:** una portada o un ícono nuevos podían seguir viéndose antiguos en quien ya había jugado en la web.
 
+### RV-22 — Fisuras en Assault, 0.4.0 (2026-12-25)
+
+- **Añadido:** nueve Fisuras, una por mundo, cada una con otra forma de jugar. Se eligen desde la sala 3 (cambio de canon aprobado).
+- **Añadido:** los mundos ganados caen en las salas de combate y pelean contigo. Con los nueve, +25 % de daño.
+- **Añadido:** elección de camino, radar, flechas, música y forma de serpiente propias de cada mundo dentro de Assault.
+
 ### 0.3.1 (2026-12-25)
 
 - **Corregido:** en pantalla horizontal, la lección inicial tapaba la postura, la ley del universo y la racha; ahora suben por encima.

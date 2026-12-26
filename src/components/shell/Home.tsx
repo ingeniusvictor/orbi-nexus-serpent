@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, BookOpen, Orbit, CalendarDays, ChevronRight, Play, Settings, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Orbit, CalendarDays, ChevronRight, Play, Settings, Users, X } from 'lucide-react';
 import version from '../../../version.json';
 import type { Daily, DailyResult } from '../../gameplay/daily';
 import { haptics } from '../../platform/phone';
@@ -57,7 +57,7 @@ export type HomeProps = {
   daily: Daily; dailyBest?: DailyResult; dailyTries: number; toggles: Toggle[];
   view: 'cover' | 'modes'; setView: (v: 'cover' | 'modes') => void;
   sheet: null | 'daily' | 'settings'; setSheet: (s: null | 'daily' | 'settings') => void;
-  onPlay: () => void; onPick: (m: PlayMode) => void; onDaily: () => void; weekly: Weekly; weeklyBest: number; onWeekly: () => void; onAtlas: () => void; onCodex: () => void; onReset: () => void; onLessons: () => void;
+  onPlay: () => void; onPick: (m: PlayMode) => void; onDaily: () => void; weekly: Weekly; weeklyBest: number; onWeekly: () => void; onAtlas: () => void; /** sin servidor no se ofrece */ onOnline?: () => void; onCodex: () => void; onReset: () => void; onLessons: () => void;
 };
 export function Home(p: HomeProps) {
   const [asking, setAsking] = useState(false), [lessons, setLessons] = useState(false);
@@ -84,7 +84,8 @@ export function Home(p: HomeProps) {
               <button className="ghost" onClick={() => p.setView('modes')}>Elegir modo</button>
               <button className="ghost ghost-day" onClick={() => p.setSheet('daily')}><CalendarDays />Desafíos</button>
             </div>
-            <button className="ghost ghost-atlas" onClick={p.onAtlas}><Orbit /><span>Atlas<i> del Multiverso</i></span></button>
+            <div className="home-row home-row2" data-one={!p.onOnline}><button className="ghost ghost-atlas" onClick={p.onAtlas}><Orbit /><span>Atlas{!p.onOnline && <i> del Multiverso</i>}</span></button>
+              {p.onOnline && <button className="ghost ghost-online" onClick={p.onOnline}><Users />Duelo en línea</button>}</div>
           </div>
         </div>
         <footer className="home-sign"><span>Creado por <b>Victor Marcel León Pacheco</b></span><span>© 2026 ORBI Ecosystem SpA</span>{p.wide && <span className="home-version">Versión {version.name}</span>}</footer>
@@ -105,7 +106,7 @@ export function Home(p: HomeProps) {
             ? <div className="ask"><p>Se borran tus récords, memorias y ayudas en este dispositivo. No se puede deshacer.</p><div><button className="ghost" onClick={() => setAsking(false)}>Cancelar</button><button className="ghost danger" onClick={() => { p.onReset(); setAsking(false); p.setSheet(null); }}>Borrar todo</button></div></div>
             : <button className="line-btn" onClick={() => setAsking(true)}>Borrar mi progreso</button>}
           <div className="about">
-            <h3>Privacidad</h3><p>El juego no pide cuenta, no muestra publicidad y no envía datos. Tus récords se guardan solo en este dispositivo.</p>
+            <h3>Privacidad</h3><p>El juego no pide cuenta ni muestra publicidad. Tus récords se guardan solo en este dispositivo. En el duelo en línea, el servidor recibe tu apodo y tus movimientos mientras juegas y no los guarda.</p>
             <h3>Créditos</h3><p>Concepto, dirección creativa y diseño original: Victor Marcel León Pacheco. Codiseño conceptual: ChatGPT (OpenAI). Implementación asistida: Google AI Studio.</p>
             <p>Tipografías Exo 2 e Inter, con licencia SIL Open Font.</p>
             <p>ORBI Nexus Serpent {version.name} ({version.code}). © 2026 ORBI Ecosystem SpA. Todos los derechos reservados.</p>

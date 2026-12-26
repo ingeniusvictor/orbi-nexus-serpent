@@ -3,7 +3,7 @@
  * AAA Professional Coding & Visual Direction Reboot from Scratch
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Zap,
   Play,
@@ -58,6 +58,8 @@ import { drawBridges, drawField, drawForm, drawTrail, hasForm, warmFloor } from 
 import { ALLY_EVERY, ALLY_MAX, chooseRifts, createRift, isRiftRoom, NINE_POWER, RIFT_FAREWELL, riftPrize, RIFTS, stepRift, type Rift } from '../gameplay/assault/rifts';
 import { drawRift, drawRiftArrows, drawRiftOver, freeRift, riftGround } from '../gameplay/render/rifts';
 import { RiftLive } from './shell/RiftLive';
+import { onlineUrl } from '../online/link';
+import { cleanCode, isCode } from '../online/names';
 import { LESSON_SECONDS, learnedNow, nextLesson, parseLearned, type CoachFacts } from '../gameplay/coach';
 import { selectNearestAssaultTarget, interceptPoint, aimSkill } from '../gameplay/assault/targeting';
 import { calculateResonanceHits } from '../gameplay/assault/resonanceCombat';
@@ -158,6 +160,7 @@ import {
 } from '../types';
 
 // QA-01G: large exploration worlds are native landscape 16:9; Assault keeps its own room bounds.
+const Duel = lazy(() => import('./online/Duel').then(m => ({ default: m.Duel })));
 const EXPLORATION_WORLD_WIDTH = 2850 * 16 / 9;
 const EXPLORATION_WORLD_HEIGHT = 2850;
 
@@ -4438,6 +4441,9 @@ export default function NexusSerpentDemo() {
   const vitalFxRef = useRef({ reveal: 1, x: 0, y: 0, shake: 0 });
   const [worldBanner, setWorldBanner] = useState<{ id: WorldId; fresh: boolean; low: boolean; key: number } | null>(null);
   const [homeView, setHomeView] = useState<'cover' | 'modes'>('cover');
+  /** RV-23: duelo en línea. Una invitación (?sala=) lo abre directo. */
+  const [online, setOnline] = useState<null | { invite: string | null }>(() => { try { const s = cleanCode(new URLSearchParams(location.search).get('sala') ?? ''); if (!isCode(s) || !onlineUrl()) return null; history.replaceState(null, '', location.pathname); return { invite: s }; } catch { return null; } });
+  const onlineOpen = useRef(false); onlineOpen.current = Boolean(online);
   const [homeSheet, setHomeSheet] = useState<null | 'daily' | 'settings'>(null);
   const [introSeconds, setIntroSeconds] = useState(3);
   const COACH_KEY = 'orbi_coach';
@@ -5043,6 +5049,7 @@ export default function NexusSerpentDemo() {
   // RV-17: la música lee la partida dos veces por segundo; no toca React ni el bucle de dibujo.
   useEffect(() => {
     const read = () => {
+      if (onlineOpen.current) return; // el duelo en línea lleva su propia música
       const core = stateRef.current, run = core.assaultRun, own = selectedGuardianRef.current.toLowerCase();
       // RV-21: cada mundo trae su música. En la arena cambia al pisarlo; en Vital Flow, al cruzar.
       const world: WorldId | null = core.gameMode === 'vital_flow' ? (core.vitalFlow as any)?.sim?.world ?? null : core.gameMode === 'nexus_assault' ? core.rift?.id ?? null : core.gameMode === 'infinite' || core.gameMode === 'demo' ? patchAt(core.field, core.player.x, core.player.y)?.world ?? null : null;
@@ -19543,7 +19550,8 @@ export default function NexusSerpentDemo() {
       {/* RV-19: portada, modos y ajustes. */}
       {gameState === 'START' && (
         <>
-          <Home
+          {online ? <Suspense fallback={<div className="shell" />}><Duel invite={online.invite} guardian={lastPlay.guardian} onExit={() => setOnline(null)} /></Suspense> : <Home
+            onOnline={onlineUrl() ? () => { enterFullscreen(); setOnline({ invite: null }); } : undefined}
             wide={dimensions.width > dimensions.height * 1.05} last={{ mode: lastPlay.mode, guardian: GUARDIAN_THEMES[lastPlay.guardian].name.replace(/^Orbi /i, '') }}
             level={difficultyOf(difficulty).name} best={modeRecords()} daily={today} dailyBest={dailyLog.best[today.day]} dailyTries={dailyLog.tries[today.day] ?? 0} toggles={shellToggles}
             view={homeView} setView={setHomeView} sheet={homeSheet} setSheet={setHomeSheet}
@@ -19553,7 +19561,7 @@ export default function NexusSerpentDemo() {
             weekly={weeklyFor(new Date())} weeklyBest={weeklyLogRef.current[weeklyFor(new Date()).week]?.best ?? 0} onWeekly={() => { setHomeSheet(null); enterFullscreen(); playWeekly(); }} onAtlas={() => setShowAtlas(true)}
             onCodex={() => setShowCodex(true)} onReset={handleResetLocalData}
             onLessons={() => { learnedRef.current = []; safeSetLocalStorage(COACH_KEY, '[]'); }}
-          />
+          />}
           {dailyResult && <DailyResultPanel result={dailyResult.result} isBest={dailyResult.best} onRetry={playDaily} onClose={() => setDailyResult(null)} />}
           {showCodex && <SerpentCodex codex={codexRef.current} onClose={() => setShowCodex(false)} />}
           {showAtlas && <Atlas log={atlasRef.current} codex={codexRef.current} form={form} element={lastPlay.guardian.toLowerCase()} onForm={pickForm} onClose={() => setShowAtlas(false)} />}

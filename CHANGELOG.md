@@ -11,6 +11,11 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 - **Añadido:** configuración para publicar la rama `web` en Vercel, sin aparecer en buscadores. Las mejoras se validan ahí antes de llevarlas a Android (`docs/WEB_EN_VERCEL.md`).
 - **Corregido:** una portada o un ícono nuevos podían seguir viéndose antiguos en quien ya había jugado en la web.
 
+### RV-23 — Duelo de estelas en línea, 0.5.0 (2026-12-26)
+
+- **Añadido:** partidas en línea de 2 a 4 serpientes con código o enlace, rivales automáticos, desempate y revancha. El servidor corre en Vercel, en São Paulo.
+- **Modificado:** el texto de privacidad cuenta qué recibe el servidor del duelo.
+
 ### RV-22 — Fisuras en Assault, 0.4.0 (2026-12-25)
 
 - **Añadido:** nueve Fisuras, una por mundo, cada una con otra forma de jugar. Se eligen desde la sala 3 (cambio de canon aprobado).

@@ -4441,6 +4441,7 @@ export default function NexusSerpentDemo() {
   const learnedRef = useRef<string[]>(parseLearned(safeGetLocalStorage('orbi_coach')));
   const coachRun = useRef({ skipped: [] as string[], id: '', since: 0, travelled: 0, x: 0, y: 0, uses: 0, cercos: 0, eaten: 0 });
   const [coachText, setCoachText] = useState<string | null>(null);
+  const coachShown = useRef(false); coachShown.current = Boolean(coachText);
 
   // REBOOT 1.0 — MODAL STATES (Parte 3, 4, 11)
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -17716,7 +17717,7 @@ export default function NexusSerpentDemo() {
           }
           if ((core.gameMode === 'nexus_assault' && core.assaultRun?.run?.status === 'combat') || core.gameMode === 'infinite') {
             const world = feastWorldRef.current;
-            drawFeastHud(ctx, dimensions.width, dimensions.height, world.feast, world.formation.active, world.pop, currentLaw());
+            drawFeastHud(ctx, dimensions.width, dimensions.height, world.feast, world.formation.active, world.pop, currentLaw(), coachShown.current);
           }
           ctx.restore();
         }

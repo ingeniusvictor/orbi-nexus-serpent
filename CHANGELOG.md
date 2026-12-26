@@ -11,6 +11,10 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 - **Añadido:** configuración para publicar la rama `web` en Vercel, sin aparecer en buscadores. Las mejoras se validan ahí antes de llevarlas a Android (`docs/WEB_EN_VERCEL.md`).
 - **Corregido:** una portada o un ícono nuevos podían seguir viéndose antiguos en quien ya había jugado en la web.
 
+### 0.3.1 (2026-12-25)
+
+- **Corregido:** en pantalla horizontal, la lección inicial tapaba la postura, la ley del universo y la racha; ahora suben por encima.
+
 ### RV-21 — El multiverso en los cuatro modos (2026-12-25)
 
 - **Añadido (Supervivencia):** cada rival deja su mundo en la arena; los nueve se unen. Vuelve tu última derrota como rival.

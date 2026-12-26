@@ -138,9 +138,10 @@ export function drawMemoryFilter(ctx: Ctx, w: number, h: number): void {
   ctx.restore();
 }
 
-export function drawFeastHud(ctx: Ctx, w: number, h: number, feast: Feast, formation: FormationId, pop: number, law: { name: string; color: string } | null): void {
+export function drawFeastHud(ctx: Ctx, w: number, h: number, feast: Feast, formation: FormationId, pop: number, law: { name: string; color: string } | null, coach = false): void {
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  const cx = w / 2, base = h - 26, small = h < 560;
+  // En horizontal la lección ocupa el borde inferior: los rótulos suben por encima de ella (.coach en shell.css).
+  const cx = w / 2, base = h - 26 - (coach && w >= h ? (h <= 440 ? 104 : 72) : 0), small = h < 560;
   ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 6;
   const f = FORMATIONS[formation];
   if (f.hint) {

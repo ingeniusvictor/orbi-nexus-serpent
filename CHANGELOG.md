@@ -11,6 +11,11 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 - **Añadido:** configuración para publicar la rama `web` en Vercel, sin aparecer en buscadores. Las mejoras se validan ahí antes de llevarlas a Android (`docs/WEB_EN_VERCEL.md`).
 - **Corregido:** una portada o un ícono nuevos podían seguir viéndose antiguos en quien ya había jugado en la web.
 
+### App Android de prueba, 0.6.1 (2027-01-01)
+
+- **Añadido:** la APK se instala desde un enlace fijo de la web, pensado para un código QR.
+- **Añadido:** el duelo en línea también dentro de la app, con invitación por el menú de compartir. Para eso la app pide permiso de internet.
+
 ### RV-24 — Camino a GAIA y primeros tres minutos, 0.6.0 (2027-01-01)
 
 - **Añadido:** Camino a GAIA, un nivel de jugador que sube con los cuatro modos, el desafío y el duelo. Treinta niveles con un premio cada uno: título, estela o aura de cada energía. Solo apariencia.

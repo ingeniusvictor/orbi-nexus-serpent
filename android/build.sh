@@ -13,9 +13,10 @@ PKG=com.orbiecosystem.nexusserpent
 VC=$(python3 -c "import json;print(json.load(open('$ROOT/version.json'))['code'])"); VN=$(python3 -c "import json;print(json.load(open('$ROOT/version.json'))['name'])")
 [ -f "$KS" ] && [ -n "$PW" ] || { echo "ERROR: falta la llave (android/keys/). Sin ella no hay actualización."; exit 1; }
 B=$A/build; rm -rf "$B"; mkdir -p "$B"/{gen,obj,bin,assets}
-(cd "$ROOT" && npx vite build --base=./ --outDir "$B/assets/www" --emptyOutDir > "$B/vite.log" 2>&1) || { cat "$B/vite.log"; exit 1; }
+# El duelo en línea usa el mismo servidor de la web.
+(cd "$ROOT" && VITE_ONLINE_URL=${NEXUS_ONLINE:-wss://orbi-nexus-serpent.vercel.app/api/duelo} npx vite build --base=./ --outDir "$B/assets/www" --emptyOutDir > "$B/vite.log" 2>&1) || { cat "$B/vite.log"; exit 1; }
 # Dentro de la app todo es local: sobran el modo sin conexión de la web y sus íconos.
-rm -rf "$B/assets/www/sw.js" "$B/assets/www/manifest.webmanifest" "$B/assets/www/icons"; sed -i -E '/rel="(manifest|icon|apple-touch-icon)"/d' "$B/assets/www/index.html"
+rm -rf "$B/assets/www/sw.js" "$B/assets/www/manifest.webmanifest" "$B/assets/www/icons" "$B/assets/www/app"; sed -i -E '/rel="(manifest|icon|apple-touch-icon)"/d' "$B/assets/www/index.html"
 ! grep -rqE 'https?://(fonts|cdn)' "$B/assets/www" || { echo "ERROR: quedó una dirección externa"; exit 1; }
 sed -e "s/{{VERSION_CODE}}/$VC/" -e "s/{{VERSION_NAME}}/$VN/" AndroidManifest.template.xml > "$B/AndroidManifest.xml"; sed -e "s/{{VERSION_NAME}}/$VN/" LEGAL.template.txt > "$B/assets/LEGAL.txt"
 JAR=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}; DX=$(command -v dx || command -v dalvik-exchange)

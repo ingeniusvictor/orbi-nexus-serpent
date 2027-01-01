@@ -7,7 +7,7 @@ const lobby = new Lobby(), born = Date.now();
 const LAG = Number(process.env.DUELO_LAG ?? 0); // solo para pruebas: retraso simulado de ida y de vuelta
 /** Atrasa sin cambiar el orden, como hace la red de verdad. */
 const lane = () => { let free = 0; return (fn: () => void) => { if (!LAG) { fn(); return; } const now = Date.now(); free = Math.max(free, now + LAG / 2 + Math.random() * LAG * 0.15); setTimeout(fn, free - now); }; };
-const allowed = (origin: string | undefined, host: string | undefined): boolean => { if (!origin) return process.env.NODE_ENV !== 'production'; try { const o = new URL(origin); return o.host === host || o.hostname === 'localhost' || o.hostname === '127.0.0.1'; } catch { return false; } };
+const allowed = (origin: string | undefined, host: string | undefined): boolean => { if (!origin) return process.env.NODE_ENV !== 'production'; try { const o = new URL(origin); return o.host === host || o.origin === 'https://appassets.androidplatform.net' /* la app Android */ || o.hostname === 'localhost' || o.hostname === '127.0.0.1'; } catch { return false; } };
 const server = http.createServer((_req, res) => {
   res.setHeader('content-type', 'application/json'); res.setHeader('cache-control', 'no-store');
   res.end(JSON.stringify({ ok: true, region: process.env.VERCEL_REGION ?? 'local', salas: lobby.rooms.size, encendido: Math.round((Date.now() - born) / 1000), cpu: Math.round(process.cpuUsage().user / 1000) }));

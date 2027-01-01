@@ -4,6 +4,8 @@
     package="com.orbiecosystem.nexusserpent" android:versionCode="{{VERSION_CODE}}" android:versionName="{{VERSION_NAME}}">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Solo para el duelo en línea. Todo lo demás se juega sin conexión. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:isGame="true" android:label="Nexus Serpent" android:icon="@drawable/icon" android:hardwareAccelerated="true"
         android:allowBackup="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"

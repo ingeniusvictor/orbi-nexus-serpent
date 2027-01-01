@@ -1,11 +1,13 @@
 package com.orbiecosystem.nexusserpent;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -70,6 +72,7 @@ public class MainActivity extends Activity {
                 return !HOST.equals(Uri.parse(url).getHost());
             }
         });
+        web.addJavascriptInterface(new Share(), "OrbiApp");
         web.setWebChromeClient(new WebChromeClient());
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setLongClickable(false);
@@ -78,6 +81,17 @@ public class MainActivity extends Activity {
         setupBack();
         if (state == null) web.loadUrl("https://" + HOST + "/index.html");
         else web.restoreState(state);
+    }
+
+    /** Invitar a un duelo: abre el menú de compartir del teléfono. Es lo único que la página puede pedirle a la app. */
+    private final class Share {
+        @JavascriptInterface
+        public void share(final String text) {
+            if (text == null || text.length() > 400) return;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Invitar a un duelo")); } catch (Exception ignored) { }
+            } });
+        }
     }
 
     private static String mime(String p) {

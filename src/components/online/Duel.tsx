@@ -7,7 +7,7 @@ import { css, energyMaterial, ENERGY_ORDER } from '../../gameplay/render/serpent
 import { drawStick } from '../../gameplay/render/universe';
 import { DuelClient } from '../../online/client';
 import { cleanCode, cleanName, CODE_LENGTH, newCode } from '../../online/names';
-import { inviteLink, onlineUrl, ticket } from '../../online/link';
+import { inviteLink, nativeShare, onlineUrl, ticket } from '../../online/link';
 import { dragStick, haptics, keepAwake, phoneZoom, type Stick } from '../../platform/phone';
 import { EnergyCoreIcon } from '../SerpentCanvas';
 
@@ -40,10 +40,10 @@ export function Duel({ invite, guardian, onFinish, onExit }: { invite: string | 
   if (playing) return <Match c={c!} onLeave={leave} />;
   if (c && c.entered) {
     const boss = c.host === c.you, link = inviteLink(c.code), people = c.seats.filter(s => !s.bot).length, ended = c.phase === 'end' && c.rank.length > 0;
-    const share = async () => { const data = { title: 'ORBI Nexus Serpent', text: `Te reto a un duelo de estelas. Sala ${c.code}`, url: link }; try { if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share(data); return; } await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* lo cerró */ } };
+    const share = async () => { const data = { title: 'ORBI Nexus Serpent', text: `Te reto a un duelo de estelas. Sala ${c.code}`, url: link }, app = nativeShare(); if (app) { app(`${data.text}\n${link}`); return; } try { if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share(data); return; } await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* lo cerró */ } };
     return <Shell title={ended ? 'Resultado' : 'Sala'} onBack={leave}>
       <div className="duel-card" data-wide="true">
-        {ended ? <><Result c={c} />{earned}</> : <div className="duel-code"><small>Código de la sala</small><strong>{c.code}</strong><button className="ghost" onClick={share}>{navigator.share ? <Share2 /> : <Copy />}{copied ? 'Enlace copiado' : 'Invitar'}</button></div>}
+        {ended ? <><Result c={c} />{earned}</> : <div className="duel-code"><small>Código de la sala</small><strong>{c.code}</strong><button className="ghost" onClick={share}>{typeof navigator.share === 'function' || nativeShare() ? <Share2 /> : <Copy />}{copied ? 'Enlace copiado' : 'Invitar'}</button></div>}
         {!ended && <ul className="duel-seats">{Array.from({ length: 4 }, (_, i) => c.seats[i]).map((s, i) => s ? <li key={s.id} data-off={!s.on} style={{ ['--k' as string]: tint(s.energy) }}><EnergyCoreIcon element={s.energy} size={40} /><b>{s.name}{s.id === c.you && <i> (tú)</i>}</b><span>{s.bot ? <Bot aria-label="Rival automático" /> : s.id === c.host ? <Crown aria-label="Creó la sala" /> : null}{!s.on && 'Volviendo…'}</span></li> : <li key={'v' + i} className="duel-free">Lugar libre</li>)}</ul>}
         {boss && <div className="duel-bots"><span><Bot />Rivales automáticos</span><div><button className="icon-btn" aria-label="Quitar uno" disabled={!c.bots} onClick={() => { c.setBots(c.bots - 1); haptics.bite(); }}><Minus /></button><b>{c.bots}</b><button className="icon-btn" aria-label="Agregar uno" disabled={c.bots >= 4 - people} onClick={() => { c.setBots(c.bots + 1); haptics.bite(); }}><Plus /></button></div></div>}
         {boss ? <button className="cta cta-big" disabled={c.seats.length < 2} onClick={() => { c.go(); haptics.join(); }}><Play /><span>{ended ? 'Revancha' : 'Empezar'}{c.seats.length < 2 && <small>Falta un rival</small>}</span></button> : <p className="duel-lead">Esperando a que {c.seats.find(s => s.id === c.host)?.name ?? 'quien creó la sala'} {ended ? 'pida la revancha' : 'empiece'}</p>}

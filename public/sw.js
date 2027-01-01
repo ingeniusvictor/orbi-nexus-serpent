@@ -1,6 +1,6 @@
 /* RV-19 / web en Vercel — Juego sin conexión. La página se pide primero a la red (así llega cada versión nueva);
    los archivos con huella en el nombre nunca cambian y salen de la copia guardada. */
-const CACHE = 'orbi-nexus-v3';
+const CACHE = 'orbi-nexus-v4';
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -25,7 +25,7 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/app/')) return; // la APK se baja directo, sin guardarla
   if (event.request.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);

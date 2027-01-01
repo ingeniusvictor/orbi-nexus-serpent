@@ -580,7 +580,7 @@ var allowed = (origin, host) => {
   if (!origin) return process.env.NODE_ENV !== "production";
   try {
     const o = new URL(origin);
-    return o.host === host || o.hostname === "localhost" || o.hostname === "127.0.0.1";
+    return o.host === host || o.origin === "https://appassets.androidplatform.net" || o.hostname === "localhost" || o.hostname === "127.0.0.1";
   } catch {
     return false;
   }

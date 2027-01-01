@@ -34,7 +34,7 @@ test('ninguna pantalla del jugador conserva aspecto de laboratorio', () => {
 test('la app Android conserva paquete, versión y permisos mínimos', () => {
   const man = readFileSync(new URL('../../android/AndroidManifest.template.xml', import.meta.url), 'utf8');
   assert.ok(man.includes('package="com.orbiecosystem.nexusserpent"') && man.includes('android:targetSdkVersion="36"'));
-  assert.deepEqual([...man.matchAll(/uses-permission android:name="([^"]+)"/g)].map(m => m[1]), ['android.permission.VIBRATE']);
+  assert.deepEqual([...man.matchAll(/uses-permission android:name="([^"]+)"/g)].map(m => m[1]), ['android.permission.VIBRATE', 'android.permission.INTERNET'], 'vibrar y el duelo en línea; nada más');
   const v = JSON.parse(readFileSync(new URL('../../version.json', import.meta.url), 'utf8')); assert.ok(Number.isInteger(v.code) && v.code >= 1);
 });
 import { cardInfo } from '../components/shell/cardText';

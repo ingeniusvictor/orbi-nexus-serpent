@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:duelo": "esbuild server/duelo.ts --bundle --platform=node --format=esm --target=node20 --external:ws --legal-comments=none --outfile=api/duelo.js",
     "duelo:local": "tsx server/local.ts",
+    "qa:rv24": "node --import tsx --test src/gameplay/rv24.test.ts && npm run qa:rv23",
     "qa:rv23": "node --import tsx --test src/online/duel.test.ts && npm run qa:rv22",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

@@ -24,13 +24,13 @@ export function EndScreen({ mode, level, won, title, reason, score, record, fact
         <h2>{title}</h2><p className="end-reason">{reason}{level && reason && !/[.!?]$/.test(reason) && '.'}{level && ` Dificultad ${level.toLowerCase()}.`}</p>
         <p className="end-score"><span className="sr-only">Puntos </span>{shown.toLocaleString('es-CL')}{record && <em>¡Nuevo récord!</em>}</p>
         <dl className="end-facts">{facts.map(f => <div key={f.label}><dt>{f.label}</dt><dd data-record={f.record}>{f.value}</dd></div>)}</dl>
-        {cores && cores.length > 0 && <div className="end-cores" role="img" aria-label={`Núcleos reunidos: ${cores.join(', ')}`}>{cores.map((c, i) => <EnergyCoreIcon key={i} element={c} size={38} />)}</div>}
-        {grades && grades.length > 0 && <div className="end-grades" role="img" aria-label={`Rangos por sala: ${grades.join(' ')}`}>{grades.map((g, i) => <i key={i} data-g={g}>{g}</i>)}</div>}
+        <div className="end-row">{cores && cores.length > 0 && <div className="end-cores" role="img" aria-label={`Núcleos reunidos: ${cores.join(', ')}`}>{cores.map((c, i) => <EnergyCoreIcon key={i} element={c} size={38} />)}</div>}
+        {grades && grades.length > 0 && <div className="end-grades" role="img" aria-label={`Rangos por sala: ${grades.join(' ')}`}>{grades.map((g, i) => <i key={i} data-g={g}>{g}</i>)}</div>}</div>
         {extra}
         <div className="end-actions">
           {first && <button className="cta cta-big cta-life" onClick={first.go}><span>{first.label}<small>{first.note}</small></span></button>}
-          <button className={first ? 'ghost' : 'cta cta-big'} onClick={onAgain}><RotateCcw /><span>Otra vez</span></button>
-          <div className="home-row"><button className="ghost" onClick={onSerpent}>Serpiente</button><button className="ghost" onClick={onMenu}>Inicio</button></div>
+          {!first && <button className="cta cta-big" onClick={onAgain}><RotateCcw /><span>Otra vez</span></button>}
+          <div className="home-row">{first && <button className="ghost" onClick={onAgain}>Otra vez</button>}<button className="ghost" onClick={onSerpent}>Serpiente</button><button className="ghost" onClick={onMenu}>Inicio</button></div>
         </div>
       </div>
     </section>

@@ -11,6 +11,15 @@ Formato: fecha ISO, identificador, tipo (Añadido / Modificado / Corregido / Ren
 - **Añadido:** configuración para publicar la rama `web` en Vercel, sin aparecer en buscadores. Las mejoras se validan ahí antes de llevarlas a Android (`docs/WEB_EN_VERCEL.md`).
 - **Corregido:** una portada o un ícono nuevos podían seguir viéndose antiguos en quien ya había jugado en la web.
 
+### RV-24 — Camino a GAIA y primeros tres minutos, 0.6.0 (2027-01-01)
+
+- **Añadido:** Camino a GAIA, un nivel de jugador que sube con los cuatro modos, el desafío y el duelo. Treinta niveles con un premio cada uno: título, estela o aura de cada energía. Solo apariencia.
+- **Añadido:** tres misiones al día, iguales para todos, con aviso en el momento y resumen al final de la partida.
+- **Modificado:** la primera partida entra directo al juego. El prólogo aparece después de ella.
+- **Modificado:** en la primera partida las tres primeras salas pegan la mitad, los rivales aparecen más cerca y la primera Fisura es «La primera partida» o «Rescate», con 15 segundos más. Desde la segunda partida todo es igual que antes.
+- **Corregido:** la portada en pantallas chicas y horizontales: los botones ya no tocan la firma. Al final de la partida los botones quedan siempre a la vista.
+- **Corregido:** en Vital Flow, dos ayudas se escribían una encima de la otra antes del primer movimiento.
+
 ### RV-23 — Duelo de estelas en línea, 0.5.0 (2026-12-26)
 
 - **Añadido:** partidas en línea de 2 a 4 serpientes con código o enlace, rivales automáticos, desempate y revancha. El servidor corre en Vercel, en São Paulo.

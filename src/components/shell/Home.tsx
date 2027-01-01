@@ -7,7 +7,9 @@ import { DailyStrip } from '../DailyChallenge';
 import type { Weekly } from '../../gameplay/weekly';
 import { WORLDS } from '../../gameplay/vital/sim';
 import { WorldDisc } from '../SerpentCanvas';
+import type { Mission, Path as PathLog } from '../../gameplay/path';
 import { Cover, Logo } from './Cover';
+import { PathPill } from './Path';
 import { MODES, modeOf, type PlayMode } from './modes';
 
 export type Toggle = { label: string; on: boolean; set: () => void };
@@ -57,7 +59,7 @@ export type HomeProps = {
   daily: Daily; dailyBest?: DailyResult; dailyTries: number; toggles: Toggle[];
   view: 'cover' | 'modes'; setView: (v: 'cover' | 'modes') => void;
   sheet: null | 'daily' | 'settings'; setSheet: (s: null | 'daily' | 'settings') => void;
-  onPlay: () => void; onPick: (m: PlayMode) => void; onDaily: () => void; weekly: Weekly; weeklyBest: number; onWeekly: () => void; onAtlas: () => void; /** sin servidor no se ofrece */ onOnline?: () => void; onCodex: () => void; onReset: () => void; onLessons: () => void;
+  onPlay: () => void; onPick: (m: PlayMode) => void; onDaily: () => void; weekly: Weekly; weeklyBest: number; onWeekly: () => void; onAtlas: () => void; /** sin servidor no se ofrece */ onOnline?: () => void; onCodex: () => void; path: PathLog; missions: Mission[]; onPath: () => void; /** nadie ha jugado aún en este dispositivo */ fresh: boolean; onReset: () => void; onLessons: () => void;
 };
 export function Home(p: HomeProps) {
   const [asking, setAsking] = useState(false), [lessons, setLessons] = useState(false);
@@ -72,14 +74,14 @@ export function Home(p: HomeProps) {
       {p.view === 'modes' ? <Modes last={p.last.mode} best={p.best} onBack={() => p.setView('cover')} onPick={p.onPick} /> : <>
         <Cover wide={p.wide} />
         <div className="shell-top home-top">
-          {!p.wide && <span className="home-version">Versión {version.name}</span>}
+          <PathPill log={p.path} missions={p.missions} onClick={p.onPath} />
           <Icon label="Memorias" onClick={p.onCodex}><BookOpen /></Icon>
           <Icon label="Ajustes" onClick={() => p.setSheet('settings')}><Settings /></Icon>
         </div>
         <div className="home-body" data-wide={p.wide}>
           <Logo />
           <div className="home-actions">
-            <button className="cta cta-big" onClick={p.onPlay}><Play /><span>Jugar<small>{mode.name} con {p.last.guardian}, {p.level.toLowerCase()}</small></span></button>
+            <button className="cta cta-big" onClick={p.onPlay}><Play /><span>Jugar<small>{p.fresh ? 'Entra directo: se aprende jugando' : `${mode.name} con ${p.last.guardian}, ${p.level.toLowerCase()}`}</small></span></button>
             <div className="home-row">
               <button className="ghost" onClick={() => p.setView('modes')}>Elegir modo</button>
               <button className="ghost ghost-day" onClick={() => p.setSheet('daily')}><CalendarDays />Desafíos</button>
@@ -88,7 +90,7 @@ export function Home(p: HomeProps) {
               {p.onOnline && <button className="ghost ghost-online" onClick={p.onOnline}><Users />Duelo en línea</button>}</div>
           </div>
         </div>
-        <footer className="home-sign"><span>Creado por <b>Victor Marcel León Pacheco</b></span><span>© 2026 ORBI Ecosystem SpA</span>{p.wide && <span className="home-version">Versión {version.name}</span>}</footer>
+        <footer className="home-sign"><span>Creado por <b>Victor Marcel León Pacheco</b></span><span>© 2026 ORBI Ecosystem SpA</span><span className="home-version">Versión {version.name}</span></footer>
       </>}
       {p.sheet === 'daily' && <Sheet title="Desafíos" onClose={() => p.setSheet(null)}>
         <h3 className="sheet-sub">Hoy</h3><DailyStrip daily={p.daily} best={p.dailyBest} tries={p.dailyTries} onPlay={p.onDaily} />

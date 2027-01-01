@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Play, RotateCcw } from 'lucide-react';
 import { DAILY_ROOMS, DAILY_RULES, shareText, type Daily, type DailyResult } from '../gameplay/daily';
 import type { GuardianId } from '../types';
@@ -35,7 +35,7 @@ export function DailyStrip({ daily, best, tries, onPlay }: { daily: Daily; best?
   );
 }
 
-export function DailyResultPanel({ result, isBest, onRetry, onClose }: { result: DailyResult; isBest: boolean; onRetry: () => void; onClose: () => void }) {
+export function DailyResultPanel({ result, isBest, extra, onRetry, onClose }: { result: DailyResult; isBest: boolean; extra?: ReactNode; onRetry: () => void; onClose: () => void }) {
   const [shared, setShared] = useState<'idle' | 'copied' | 'manual'>('idle');
   const text = shareText(result), rule = DAILY_RULES.find(r => r.id === result.rule);
   const share = async () => {
@@ -52,6 +52,7 @@ export function DailyResultPanel({ result, isBest, onRetry, onClose }: { result:
         <Rooms result={result} size="w-7 h-7" />
         <dl className="end-facts">{facts.slice(1).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         {shared === 'manual' && <textarea readOnly value={text} rows={4} aria-label="Resultado para copiar" onFocus={e => e.currentTarget.select()} className="w-full rounded-lg bg-[#080f1e] border border-white/20 p-3 text-base text-white" />}
+        {extra}
         <div className="end-actions">
           <button className="cta cta-big" onClick={onRetry}><RotateCcw /><span>Otra vez</span></button>
           <div className="home-row"><button className="ghost" onClick={share}>{shared === 'copied' ? 'Copiado' : 'Copiar resultado'}</button><button className="ghost" onClick={onClose}>Inicio</button></div>

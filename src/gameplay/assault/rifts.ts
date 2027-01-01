@@ -19,6 +19,8 @@ export const RIFTS: Record<WorldId, RiftInfo> = {
   bloques: { name: 'Rompemuros', how: 'Junta fuerza y embiste. El número es lo que te cuesta romperlo.', goal: 14, unit: 'bloques', seconds: 60, grow: 0, pace: 1.45 },
   tinta: { name: 'Pinta el papel', how: 'Sal, da una vuelta y vuelve a tu color: lo de adentro es tuyo.', goal: 40, unit: '% pintado', seconds: 65, grow: 0, pace: 1.5 }
 };
+/** RV-24: la primera Fisura de alguien nuevo es siempre una de las dos que se entienden sin leer, y las primeras salas pegan la mitad. */
+export const FIRST_RIFTS: [WorldId, WorldId] = ['retro', 'anime'], FIRST_GUARD = 0.5;
 export const RIFT_FIRST_ROOM = 3, RIFT_PREP = 2.6, RIFT_FAREWELL = 1.5, ALLY_EVERY = 6, ALLY_MAX = 3, NINE_POWER = 1.25;
 /** Nueve salas de Fisura antes de los portales: 3, 6, 8, 11, 13, 16, 18, 21 y 23. Después, una por cada universo. */
 export const isRiftRoom = (room: number): boolean => room >= RIFT_FIRST_ROOM && (room % 5 === 3 || (room % 5 === 1 && room <= FIRST_PORTAL_ROOM));

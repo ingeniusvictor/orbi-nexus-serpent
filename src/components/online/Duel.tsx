@@ -18,7 +18,7 @@ const dial = (url: string) => (on: { open: () => void; message: (t: string) => v
 const tint = (e: string) => css(energyMaterial(e).accent);
 
 /** Duelo de estelas en línea: portada, sala, partida y resultado. */
-export function Duel({ invite, guardian, onExit }: { invite: string | null; guardian: string; onExit: () => void }) {
+export function Duel({ invite, guardian, onFinish, onExit }: { invite: string | null; guardian: string; /** cierra un duelo jugado y devuelve lo que se muestra debajo del resultado */ onFinish?: (d: { crashes: number; won: boolean }) => React.ReactNode; onExit: () => void }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0), [name, setName] = useState(() => read(NAME_KEY)), [energy, setEnergy] = useState(guardian.toLowerCase()), [code, setCode] = useState(invite ?? ''), [note, setNote] = useState(''), [copied, setCopied] = useState(false), clientRef = useRef<DuelClient | null>(null), c = clientRef.current;
   const leave = () => { clientRef.current?.leave(); clientRef.current = null; redraw(); };
   const enter = (create: boolean) => {
@@ -28,6 +28,12 @@ export function Duel({ invite, guardian, onExit }: { invite: string | null; guar
   useEffect(() => { const hold = keepAwake(), bye = () => clientRef.current?.leave(); window.addEventListener('pagehide', bye); return () => { hold(); window.removeEventListener('pagehide', bye); clientRef.current?.leave(); }; }, []);
   // El reloj de la sala sigue aunque no se esté jugando: mantiene el saludo y la reconexión.
   useEffect(() => { const id = setInterval(() => { const k = clientRef.current; if (!k) return; if (k.phase === 'lobby' || k.phase === 'end' || k.status !== 'sala') k.frame({ a: 0, b: false }); redraw(); }, 200); return () => clearInterval(id); }, []);
+  // Cada duelo jugado suma una vez en el Camino a GAIA; entrar a una sala ya terminada no cuenta.
+  const played = useRef(false), [earned, setEarned] = useState<React.ReactNode>(null), phase = c?.phase, ranked = Boolean(c?.rank.length);
+  useEffect(() => {
+    if (phase === 'play') { played.current = true; setEarned(null); } if (phase !== 'end' || !ranked || !played.current || !c) return; played.current = false;
+    setEarned(onFinish?.({ crashes: c.rank.find(r => r.id === c.you)?.score ?? 0, won: !c.draw && c.rank[0]?.id === c.you }) ?? null);
+  }, [phase, ranked]);
   const playing = Boolean(c && (c.phase === 'play' || c.phase === 'count') && c.status !== 'cerrada');
   useEffect(() => { window.__orbiHomeBack = () => { if (clientRef.current) leave(); else onExit(); return true; }; return () => { window.__orbiHomeBack = undefined; }; });
   if (c && c.status === 'cerrada') return <Shell title="Duelo en línea" onBack={() => { leave(); }}><div className="duel-card"><WifiOff className="duel-big" /><p className="duel-lead">{ERRORS[c.error ?? ''] ?? 'La sala se cerró.'}</p><button className="cta cta-big" onClick={() => { const again = c.error === 'version'; leave(); if (again) location.reload(); }}>Volver</button></div></Shell>;
@@ -37,7 +43,7 @@ export function Duel({ invite, guardian, onExit }: { invite: string | null; guar
     const share = async () => { const data = { title: 'ORBI Nexus Serpent', text: `Te reto a un duelo de estelas. Sala ${c.code}`, url: link }; try { if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share(data); return; } await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* lo cerró */ } };
     return <Shell title={ended ? 'Resultado' : 'Sala'} onBack={leave}>
       <div className="duel-card" data-wide="true">
-        {ended ? <Result c={c} /> : <div className="duel-code"><small>Código de la sala</small><strong>{c.code}</strong><button className="ghost" onClick={share}>{navigator.share ? <Share2 /> : <Copy />}{copied ? 'Enlace copiado' : 'Invitar'}</button></div>}
+        {ended ? <><Result c={c} />{earned}</> : <div className="duel-code"><small>Código de la sala</small><strong>{c.code}</strong><button className="ghost" onClick={share}>{navigator.share ? <Share2 /> : <Copy />}{copied ? 'Enlace copiado' : 'Invitar'}</button></div>}
         {!ended && <ul className="duel-seats">{Array.from({ length: 4 }, (_, i) => c.seats[i]).map((s, i) => s ? <li key={s.id} data-off={!s.on} style={{ ['--k' as string]: tint(s.energy) }}><EnergyCoreIcon element={s.energy} size={40} /><b>{s.name}{s.id === c.you && <i> (tú)</i>}</b><span>{s.bot ? <Bot aria-label="Rival automático" /> : s.id === c.host ? <Crown aria-label="Creó la sala" /> : null}{!s.on && 'Volviendo…'}</span></li> : <li key={'v' + i} className="duel-free">Lugar libre</li>)}</ul>}
         {boss && <div className="duel-bots"><span><Bot />Rivales automáticos</span><div><button className="icon-btn" aria-label="Quitar uno" disabled={!c.bots} onClick={() => { c.setBots(c.bots - 1); haptics.bite(); }}><Minus /></button><b>{c.bots}</b><button className="icon-btn" aria-label="Agregar uno" disabled={c.bots >= 4 - people} onClick={() => { c.setBots(c.bots + 1); haptics.bite(); }}><Plus /></button></div></div>}
         {boss ? <button className="cta cta-big" disabled={c.seats.length < 2} onClick={() => { c.go(); haptics.join(); }}><Play /><span>{ended ? 'Revancha' : 'Empezar'}{c.seats.length < 2 && <small>Falta un rival</small>}</span></button> : <p className="duel-lead">Esperando a que {c.seats.find(s => s.id === c.host)?.name ?? 'quien creó la sala'} {ended ? 'pida la revancha' : 'empiece'}</p>}

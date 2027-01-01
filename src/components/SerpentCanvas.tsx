@@ -5,6 +5,8 @@ import { drawSerpent, partsFor } from '../gameplay/render/serpent/drawSerpent';
 import { energyMaterial, ENERGY_ORDER, GAIA_MATERIAL } from '../gameplay/render/serpent/materials';
 import { drawForm, floorOf } from '../gameplay/render/worldField';
 import { WORLD_IDS, type WorldId } from '../gameplay/vital/sim';
+import { drawAura, signOf, Wake } from '../gameplay/render/wear';
+import type { Leg } from '../gameplay/path';
 
 /** RV-14 — vistas vivas con el mismo motor de la partida: lo que se elige es lo que se juega. */
 type Painter = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
@@ -79,4 +81,27 @@ export function WorldDisc({ world, lit, snake, element }: { world: WorldId; lit:
     ctx.restore();
   }, world + lit + snake + element);
   return <canvas ref={ref} aria-hidden="true" />;
+}
+
+/** Tu serpiente nadando con lo que lleva puesto: el mismo dibujo de la partida. */
+export function WearPreview({ guardian, trail, aura }: { guardian: string; trail: Leg | null; aura: Leg | null }) {
+  const ref = useLiveCanvas(() => {
+    const a = serpentAnatomy(6), m = energyMaterial(guardian), wake = new Wake(); let last = 0;
+    return (ctx, w, h, t) => {
+      const z = Math.min(w / 420, h / 190), at = (u: number) => ({ x: Math.cos(u) * 148, y: Math.sin(u * 2) * 44 }), points = Array.from({ length: 24 }, (_, i) => at(t * 0.95 - i * 0.075)), tail = points[points.length - 1]; ctx.save(); ctx.translate(w / 2, h / 2); ctx.scale(z, z);
+      wake.step(trail, tail, Math.min(0.05, last ? t - last : 0), true); last = t; wake.draw(ctx, trail); drawAura(ctx, aura, points[0].x, points[0].y, a.halfWidth, t);
+      drawSerpent(ctx, { points, angle: Math.atan2(points[0].y - points[1].y, points[0].x - points[1].x), material: m, head: 'guardian', halfWidth: a.halfWidth, headLength: a.headLength, fins: a.fins, strands: 1, glow: 1, tail: a.tail, time: t, cores: Array.from({ length: 6 }, (_, i) => ({ t: 0.16 + 0.11 * i, material: m, scale: 0.8 })) }); ctx.restore();
+    };
+  }, guardian + trail + aura);
+  return <canvas ref={ref} role="img" aria-label="Tu serpiente con lo que lleva puesto" />;
+}
+/** Muestra quieta de una estela o un aura. */
+export function WearSign({ leg, kind, size = 44 }: { leg: Leg; kind: 'trail' | 'aura'; size?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current, g = c?.getContext('2d'); if (!c || !g) return; c.width = c.height = size * 2; const s = size * 2; g.clearRect(0, 0, s, s);
+    if (kind === 'aura') { g.save(); g.translate(s / 2, s / 2); g.scale(s / 92, s / 92); drawAura(g, leg, 0, 0, 5.5, 0.4); g.restore(); return; }
+    for (let i = 0; i < 4; i++) { const k = i / 3, z = s * (0.34 - k * 0.07), x = s * (0.74 - k * 0.52), y = s * (0.3 + k * 0.42 + (i % 2 ? -0.1 : 0.06)); g.globalAlpha = 1 - k * 0.62; g.drawImage(signOf(leg, leg === 'gaia' ? ENERGY_ORDER[i * 2] : leg), x - z, y - z, z * 2, z * 2); }
+  }, [leg, kind, size]);
+  return <canvas ref={ref} style={{ width: size, height: size }} aria-hidden="true" />;
 }
